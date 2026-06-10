@@ -6,7 +6,7 @@
 
 ## Definition
 
-Work Order Stop is the critical join in the execution layer. Records which [[Order Location]] a [[Work Order]] is responsible for, in what sequence, and what actually happened — including per-stop odometer readings and any [[Stop Evidence]].
+Work Order Stop is the critical join in the execution layer. Records which [[Order Location]] a [[Work Order]] is responsible for, in what sequence, and what actually happened — including a per-stop arrival odometer reading and any [[Stop Evidence]].
 
 [[Order Location]]s never move between orders. Work Order Stops can be created, deleted, or reassigned freely — this is how VRP re-planning and [[Work Order]] migration operate without corrupting order data.
 
@@ -21,9 +21,8 @@ Work Order Stop is the critical join in the execution layer. Records which [[Ord
 | `planned_arrival` | datetime | VRP-estimated arrival time |
 | `actual_arrival` | datetime | Recorded on completion |
 | `status` | enum | `planned` → `done` / `failed` / `cancelled` / `migrated` |
-| `odometer_start` | decimal | Vehicle odometer reading on departure to this stop (km) |
 | `odometer_end` | decimal | Vehicle odometer reading on arrival at this stop (km) |
-| `distance_actual_km` | decimal | `odometer_end − odometer_start` — actual leg distance |
+| `distance_actual_km` | decimal | **Derived.** `odometer_end − previous_odo` where `previous_odo` is the highest `odometer_end` of prior-sequence stops on this WO, falling back to `WorkOrder.odometer_start` for the first leg. Per [[ADR-046 — Per-Stop Odometer Chain (drop odometer_start on Work Order Stop)]]. |
 | `notes` | string | Driver notes for this stop |
 | `cost` | decimal | **Derived.** Per-stop share of the WO cost components. Computed on read; cached at WO close. |
 
@@ -36,6 +35,8 @@ WorkOrderStop 1 ──→ N StopEvidence
 ```
 
 ## Mileage
+
+Driver records `odometer_end` once per stop on arrival. The leg distance is derived as a chain — each stop's leg = its `odometer_end` minus the previous stop's `odometer_end`. The first stop in the WO uses `WorkOrder.odometer_start` (set at WO `in_progress` transition) as its prior reading. Per [[ADR-046 — Per-Stop Odometer Chain (drop odometer_start on Work Order Stop)]].
 
 `distance_actual_km` per stop enables:
 - Actual vs planned distance comparison per leg
@@ -97,3 +98,4 @@ See [[ADR-010 — Work Order Migration on Failure]].
 - [[ADR-008 — WorkOrderStop as Movable Join]]
 - [[ADR-010 — Work Order Migration on Failure]]
 - [[ADR-023 — Cost-Back-to-OrderLine Canonical Formula]]
+- [[ADR-046 — Per-Stop Odometer Chain (drop odometer_start on Work Order Stop)]]

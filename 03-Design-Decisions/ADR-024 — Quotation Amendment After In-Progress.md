@@ -88,3 +88,4 @@ These are reorganisations, not amendments.
 - [[ADR-010 — Work Order Migration on Failure]]
 - [[ADR-011 — Partial Invoice Policy per Customer]]
 - [[ADR-023 — Cost-Back-to-OrderLine Canonical Formula]]
+- [[ADR-040 — Single Active QuotationService per Customer Lane]]

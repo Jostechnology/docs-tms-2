@@ -16,10 +16,23 @@ Stop Evidence records what happened at a stop — proof of delivery photos, cust
 | `work_order_stop_id` | string | Parent [[Work Order Stop]] |
 | `type` | enum | `photo` / `signature` / `document` / `note` |
 | `url` | string | Storage URL for media files |
-| `captured_at` | datetime | When evidence was captured (device time) |
-| `uploaded_at` | datetime | When synced to server |
+| `captured_at` | datetime (nullable) | Device-reported capture time. Ops display only — never use for compliance. NULL if mobile client didn't send one. |
+| `uploaded_at` | datetime | Server-set on receipt. **Authoritative** for compliance, time-window enforcement, dispute resolution. |
 | `uploaded_by` | string | Driver/user who uploaded |
 | `notes` | string | Context or description |
+
+## Decision (locked 2026-05-13) — Timestamp authority
+
+Mobile devices have system clocks the driver can change. A back-dated `captured_at` is a real risk for delivery disputes and time-window compliance.
+
+**Rules:**
+
+- `uploaded_at` is **always server-set** (`bangkok_now()` at the moment the upload reaches the API). This is the legal/compliance/dispute timestamp.
+- `captured_at` is **optional** — the mobile app may send it in the upload request. NULL when the client doesn't send one (older app version, web upload, etc.). Used only for ops display ("when did the driver actually take this photo").
+- **Display rule:** show `captured_at` if present, else fall back to `uploaded_at`.
+- **Compliance rule:** any query against time windows, SLAs, or disputes uses `uploaded_at` exclusively. Never `captured_at`.
+
+Considered and rejected: signed timestamps from a network time source — overkill for the dispute volume; pulls in NTP / signing infra; doesn't survive offline capture (the main reason to keep device time at all).
 
 ## Types
 

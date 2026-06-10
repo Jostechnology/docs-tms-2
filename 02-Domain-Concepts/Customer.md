@@ -15,8 +15,8 @@ Customer holds the default invoice policy that propagates down through Quotation
 | Field | Type | Description |
 |---|---|---|
 | `customer_id` | string | Unique identifier |
-| `name` | string | Display name |
-| `legal_name` | string | Full legal entity name (invoicing) |
+| `customer_code` | string | Short business code, unique. String(50). See [[ADR-047 — Customer Code Replaces Customer Name]]. |
+| `legal_name` | string | Full legal entity name (invoicing + display) |
 | `tax_id` | string | Tax registration |
 | `contact_name` | string | Primary contact |
 | `contact_phone` | string | |
@@ -65,7 +65,7 @@ Customer fields are mutable master data. Changes do not propagate to historical 
 
 - `legal_name`, `tax_id`, `billing_address` updates apply only to invoices generated after the change.
 - `default_invoice_policy` change applies only to Orders created after the change (existing Orders carry their own resolved policy).
-- `name`, `contact_*` updates are reflected immediately in lookups; historical records render via snapshot data.
+- `customer_code`, `contact_*` updates are reflected immediately in lookups; historical records render via snapshot data.
 
 ## Cross-Customer Reporting
 

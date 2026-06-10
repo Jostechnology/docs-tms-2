@@ -14,28 +14,25 @@ Drivers are the only humans tracked as cost entities in this system. Other staff
 
 | Field | Type | Description |
 |---|---|---|
-| `driver_id` | string | Unique identifier |
+| `driver_id` | int | Unique identifier |
 | `employee_code` | string | Unique short code, e.g. `DRV-001`. Used as `User.username` if mobile login enabled |
 | `name` | string | Full name |
 | `phone` | string | Contact number (not necessarily unique) |
-| `license_no` | string | Driving license number — nullable (helpers may not hold one) |
-| `license_classes` | array<string> | Held licence classes (e.g. `['B', 'C']`). Matched against [[Vehicle Type]]`.required_license_classes` for `main` assignment. Nullable. |
-| `license_issued_date` | date | Nullable |
-| `license_expiry_date` | date | Nullable. Expiry triggers soft-block on `main` assignment |
 | `status` | enum | `active` / `inactive` |
 | `created_at` | datetime | |
 | `updated_at` | datetime | |
 
+License data lives on [[Driver License]], not on this record. A driver may hold zero or more licenses.
+
 ## License Tracking
 
-Driver holds licence info directly. A daily check flags drivers whose `license_expiry_date` falls within 30 days for the controller dashboard.
+License information is stored as [[Driver License]] rows — one per physical license document. A driver may hold multiple licenses of different [[License Type]]s.
 
-**Soft-block rule** (per [[ADR-026 — Vehicle Type License Requirement and Driver Filter]]): assigning a Driver as `main` on a [[Work Order]] is allowed silently when both:
+A daily check flags drivers who have at least one license expiring within 30 days for the controller dashboard (per-license check, not per-driver).
 
-- `license_expiry_date >= work_order.date`, **and**
-- `license_classes ∩ vehicle_type.required_license_classes ≠ ∅`
+**Soft-block rule** (per [[ADR-026 — Vehicle Type License Requirement and Driver Filter]]): assigning a Driver as `main` on a [[Work Order]] is allowed silently when the driver holds at least one active, non-expired [[Driver License]] whose [[License Type]] is in the vehicle type's `required_license_types` set.
 
-Either condition failing triggers a warning + a required free-text override reason recorded on [[Work Order Driver]]. Helpers are not licence-checked.
+Either condition failing (no matching type, or all matching licenses expired) triggers a warning + a required free-text override reason recorded on [[Work Order Driver]]. Helpers are not licence-checked.
 
 The `main` driver dropdown defaults to filtering by these conditions; a "Show all drivers" toggle exposes the full list (and triggers the soft-block flow on selection).
 
@@ -72,10 +69,12 @@ Driver leaves
 ## Related
 
 - [[Work Order Driver]] — junction with role (main/helper)
+- [[Driver License]] — license documents held by this driver
+- [[License Type]] — the license class catalog
 - [[Driver Rate]] — per-trip / per-km compensation
 - [[Driver Salary]] — monthly base, role-agnostic
 - [[Work Order]] — assignment target
-- [[Vehicle Type]] — supplies `required_license_classes` for the soft-block check
+- [[Vehicle Type]] — declares required license types for the soft-block check
 - [[Fuel Log]] — driver may submit fuel records via mobile app
 - [[Authentication Scenarios]]
 - [[Integration — Driver × Cost Ledger]]

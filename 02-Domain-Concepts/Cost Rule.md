@@ -10,19 +10,19 @@ A Cost Rule represents "from date X to date Y (or ongoing), this entity costs Z 
 
 ## Fields
 
-| Field                 | Type    | Description                                                |
-| --------------------- | ------- | ---------------------------------------------------------- |
-| `id`                  | int     | Unique identifier                                          |
-| `entity_type`         | enum    | `vehicle`, `driver`, `user`, `facility` (extensible)       |
-| `entity_id`           | string  | Reference to the specific entity                           |
-| `cost_type`           | string  | Descriptive label: `salary`, `maintenance_contract`, `insurance`, `depreciation`, `office_rent`, etc. |
+| Field                 | Type    | Description                                                                                             |
+| --------------------- | ------- | ------------------------------------------------------------------------------------------------------- |
+| `id`                  | int     | Unique identifier                                                                                       |
+| `entity_type`         | enum    | `vehicle`, `driver`, `user`, `facility` (extensible)                                                    |
+| `entity_id`           | string  | Reference to the specific entity                                                                        |
+| `cost_type`           | string  | Descriptive label: `salary`, `maintenance_contract`, `insurance`, `depreciation`, `office_rent`, etc.   |
 | `cost_classification` | enum    | `fixed_time`, `variable_usage`, `one_off` — drives view selection per [[ADR-014 — Cost Classification]] |
-| `amount`              | decimal | Per-frequency amount                                       |
-| `frequency`           | enum    | `daily`, `monthly`, `yearly`                               |
-| `proration_strategy`  | enum    | `daily_prorate`, `none` — see [[ADR-003 — Month-by-Month Proration]] |
-| `effective_from`      | date    | When this rule starts                                      |
-| `effective_until`     | date?   | When this rule ends (null = still active)                  |
-| `metadata`            | json?   | Flexible extra data                                        |
+| `amount`              | decimal | Per-frequency amount                                                                                    |
+| `frequency`           | enum    | `daily`, `monthly`, `yearly`                                                                            |
+| `proration_strategy`  | enum    | `daily_prorate`, `none` — see [[ADR-003 — Month-by-Month Proration]]                                    |
+| `effective_from`      | date    | When this rule starts                                                                                   |
+| `effective_until`     | date?   | When this rule ends (null = still active)                                                               |
+| `metadata`            | json?   | Flexible extra data                                                                                     |
 
 ## Lifecycle
 

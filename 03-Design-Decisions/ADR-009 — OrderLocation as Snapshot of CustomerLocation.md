@@ -18,14 +18,17 @@ Accepted
 
 ### Fields copied at creation
 
+From [[Customer Location]] master:
 - `address`
 - `lat`, `lng`
 - `contact_name`, `contact_phone`
 - `notes` (relevant operational notes at time of order)
 
+From [[Service Stop]] template (per [[ADR-045 — Order Scheduling delivery_date on OrderLine, Hours as TIME on Stops]]):
+- `open_time`, `close_time` — copied as default operational hours, editable on the OrderLocation
+
 Fields not copied (set at order time, not from master):
 - `stop_type` — set by the order
-- `time_window_*` — set by the customer's request
 - `goods_description`, `weight_kg` — set by the order
 
 ### When master data changes

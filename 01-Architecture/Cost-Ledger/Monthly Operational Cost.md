@@ -2,7 +2,7 @@
 
 #module/cost-ledger #status/active
 
-> The overhead bucket. Costs of running the business that are **not** allocated to specific Work Orders — office staff salary, rent, utilities, fleet-wide subscriptions, facility costs.
+> The overhead bucket. Costs of running the business that are **not** allocated to specific Work Orders — office staff salary, rent, utilities, fleet-wide subscriptions, amortized facility/equipment purchases. Captured in [[Cost Rule]] + [[Cost Event]] with `entity_type ∈ {user, facility}`; surfaced via a dedicated FE "Operation Cost" view.
 
 ## Context
 
@@ -12,23 +12,25 @@ Monthly Operational Cost answers a narrower, complementary question: **"what ove
 
 These are the costs you'd pay even if no truck moved this month — controllers, planners, accountants, the office lease, electricity, software subscriptions. Real money, real obligations, but no honest allocation key to per-trip economics.
 
-The two views are deliberately disjoint. Together they cover the operating side of the business; per-trip cost + overhead = total operating cost. Cash-flow events (vehicle purchase, disposal sale) and per-trip incidentals are **not** in either view — see [[ADR-005 — Finance vs Operations Cost Views]] and [[ADR-018 — Negative Amounts and Disposal]].
+The two views are deliberately disjoint per [[ADR-005 — Finance vs Operations Cost Views]]. Together they cover the operating side of the business; per-trip cost + overhead = total operating cost. Cash-flow events (vehicle purchase, disposal sale) and per-trip incidentals are **not** in either view.
 
 ## What's Included
 
-| Bucket | Source |
-|---|---|
-| Office staff salaries | [[Cost Rule]] `entity_type=user, cost_classification=fixed_time` (controller, planner, accountant, owner) |
-| Office rent | [[Cost Rule]] `entity_type=facility, cost_classification=fixed_time` |
-| Utilities, internet, software | [[Cost Rule]] `entity_type=facility, cost_classification=fixed_time` |
-| Fleet-wide subscriptions (GPS, dispatch software) | [[Cost Rule]] `entity_type=facility, cost_classification=fixed_time` |
-| Office bonuses, one-off facility costs | [[Cost Event]] `entity_type ∈ (user, facility), cost_classification=one_off` |
+| Bucket                                                             | Source                                                                                                                                            |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Office staff salaries                                              | [[Cost Rule]] `entity_type=user, cost_classification=fixed_time` (controller, planner, accountant, owner)                                         |
+| Office rent                                                        | [[Cost Rule]] `entity_type=facility, cost_classification=fixed_time`                                                                              |
+| Utilities, internet, software                                      | [[Cost Rule]] `entity_type=facility, cost_classification=fixed_time`                                                                              |
+| Fleet-wide subscriptions (GPS, dispatch software)                  | [[Cost Rule]] `entity_type=facility, cost_classification=fixed_time`                                                                              |
+| Amortized facility/equipment purchases (e.g., building, AC system) | [[Cost Rule]] `entity_type=facility, cost_classification=fixed_time` with `effective_from`/`effective_until` window and `amount = total / months` |
+| Office bonuses, one-off facility costs                             | [[Cost Event]] `entity_type ∈ (user, facility), cost_classification=one_off`                                                                      |
+| Refunds, supplier rebates                                          | [[Cost Event]] same filter, negative amount per [[ADR-018]]                                                                                       |
 
 ## What's NOT Included
 
 | Cost | Where it lives instead |
 |---|---|
-| Vehicle depreciation, insurance, registration | Per-WO `fixed_cost_share` |
+| Vehicle depreciation, insurance, registration | Per-WO `fixed_cost_share` via [[Cost Rule]] (entity_type=vehicle) |
 | Fuel, maintenance, tire | Per-WO `variable_cost` via [[Cost Per Km]] |
 | Driver salary | Per-WO via duration share ([[ADR-019 — Driver Salary Allocation by Duration Share]]) |
 | Driver per-trip / per-km | Per-WO `driver_cost` via [[Driver Rate]] |
@@ -51,26 +53,42 @@ Filter is by `entity_type` AND `cost_classification`. This avoids accidentally i
 
 Daily proration follows [[ADR-003 — Month-by-Month Proration]] (uses each month's actual `days_in_month` for accurate Feb-vs-Dec rates).
 
+Amortized purchases (e.g., a 1.2M warehouse roof spread over 12 months) use the existing CostRule shape — `frequency=monthly`, `amount = total / months`, `effective_from = purchase_date`, `effective_until = purchase_date + N months − 1 day`. No separate amortization table.
+
+## Why CostRule + CostEvent, not a dedicated table
+
+A dedicated `m_operation_cost_monthly` / `m_operation_cost_amortized` two-table design was briefly considered (see [[ADR-070]], **superseded**) and rejected:
+
+1. **Per-WO cost protection is automatic.** The per-WO calculator only reads `entity_type ∈ {vehicle, driver}` per [[ADR-013]]. Overhead CostRules are invisible to that path — no extra gate needed.
+2. **Amortization is built in.** `effective_from` / `effective_until` + `frequency=monthly` already handle amortized purchases without a separate table.
+3. **Architectural consistency.** All cost flows through CostRule + CostEvent. Dashboards, reports, integrations all read one primitive.
+4. **Office salaries fit naturally** — `entity_type=user`. The dedicated-table approach left them as an open question.
+
+The FE surfaces this via a dedicated "Operation Cost" page that is a filtered, structured view over CostRule + CostEvent (filter: `entity_type ∈ {user, facility}`), grouped by recurring / amortized / one-off. Three-flow UX, single backend primitive.
+
+A legacy `m_operation_cost_monthly` table exists from the previous system (depreciation_*, office_rent_cost, water_cost, electricity_cost, utility_cost columns). The `monthly_operational_cost` report does NOT read it. Legacy rows can be left in place or one-shot migrated into CostEvent entries for surfacing in the report — operator's call.
+
 ## Reports
 
 ```
-GET /reports/monthly_operational_cost?month=2026-04
+GET /reports/monthly_operational_cost?period_type=month&period=2026-04
 → {
-    month: "2026-04",
-    office_salaries:     ...,    -- entity_type=user
-    facility_fixed:      ...,    -- entity_type=facility, fixed_time rules
-    facility_one_off:    ...,    -- entity_type=facility, one_off events
-    total: ...
+    period_label: "2026-04",
+    rules_total: ...,        -- Σ active CostRule contributions
+    events_total: ...,       -- Σ one_off CostEvents
+    total: ...,
+    by_entity_type: {
+      user: { rules_total: ..., events_total: ... },
+      facility: { rules_total: ..., events_total: ... },
+    }
   }
 ```
 
-A drill-down per-entity view is available for finance to audit individual obligations.
+See [[Report — Monthly Operational Cost]] for the runnable definition with XLSX export.
 
-## Why office salary lives here, not in WO cost
+## Viewing overhead "applied" to per-WO economics
 
-A Work Order is a single trip. Charging a portion of the controller's salary to a specific trip would require an arbitrary allocation key (per-WO? per-mile? per-revenue?) — none of which reflect what controllers actually do. Their work spans planning, customer relations, fleet management. It is a real cost, but a **business-level** cost.
-
-Per [[ADR-013 — Driver as Cost Entity, Not Employee]], the per-WO cost model is intentionally narrow (vehicle + driver, with `work_order_id`-tagged incidentals). Everything else is captured one level up, in this view.
+Finance occasionally needs a fully-loaded trip cost view (pricing decisions, external reporting). Allocating overhead back to `work_order.cost` is rejected by design — see [[ADR-013 — Driver as Cost Entity, Not Employee]] and the rejection rationale. Instead, a report-side burden multiplier is computed at run time from `Monthly Operational Cost / direct cost` for a chosen window, applied only in the report output, and never persisted to source data. See [[Report — WO Burdened P&L]] and [[ADR-069 — Reports Module]].
 
 ## Related
 
@@ -83,4 +101,9 @@ Per [[ADR-013 — Driver as Cost Entity, Not Employee]], the per-WO cost model i
 - [[ADR-005 — Finance vs Operations Cost Views]]
 - [[ADR-013 — Driver as Cost Entity, Not Employee]]
 - [[ADR-014 — Cost Classification]]
+- [[ADR-018 — Negative Amounts and Disposal]]
 - [[ADR-019 — Driver Salary Allocation by Duration Share]]
+- [[ADR-069 — Reports Module]]
+- [[ADR-070 — Operation Cost Two-Table Model]] (superseded — kept for context)
+- [[Report — Monthly Operational Cost]]
+- [[Reports — Overview]]

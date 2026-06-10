@@ -14,14 +14,16 @@ The system must also support multiple companies with different default behaviors
 
 ## Decision
 
-**Invoice policy is configurable per Customer, overridable per Quotation. Manual close unlocks user confirmation of billable amount.**
+**Invoice policy is configurable per Customer, overridable per Order. Manual close unlocks user confirmation of billable amount.**
 
-### Policy Levels (precedence: Quotation → Customer)
+### Policy Levels (precedence: Order override → Customer)
+
+Order no longer carries a Quotation link (see [[ADR-048 — Order Can Stand Alone, Quotation Optional]]). The Quotation step is removed from the resolution chain.
 
 ```
 Customer.default_invoice_policy: 'all_or_nothing' | 'per_stop'
-Quotation.invoice_policy:        same | NULL (inherit from Customer)
-Order.effective_invoice_policy = Quotation.invoice_policy ?? Customer.default_invoice_policy
+Order.invoice_policy_override:   same | NULL (inherit from Customer)
+Order.effective_invoice_policy = Order.invoice_policy_override ?? Customer.default_invoice_policy
 ```
 
 ### Policy Behavior

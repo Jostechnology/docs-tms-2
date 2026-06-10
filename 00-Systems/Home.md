@@ -4,14 +4,14 @@ This vault contains architecture decisions, domain concepts, and module designs 
 
 ## How This Vault Is Organized
 
-|Folder|Purpose|
-|---|---|
-|`00-System`|Vault conventions, tags, templates|
-|`01-Architecture`|Per-module architecture notes (subfolder per module)|
-|`02-Domain-Concepts`|Shared domain terms and definitions used across modules|
-|`03-Design-Decisions`|ADRs (Architecture Decision Records) — the _why_ behind choices|
-|`04-Data-Models`|Entity definitions, schemas, relationships|
-|`05-Module-Integrations`|How modules connect to each other|
+| Folder                   | Purpose                                                         |
+| ------------------------ | --------------------------------------------------------------- |
+| `00-System`              | Vault conventions, tags, templates                              |
+| `01-Architecture`        | Per-module architecture notes (subfolder per module)            |
+| `02-Domain-Concepts`     | Shared domain terms and definitions used across modules         |
+| `03-Design-Decisions`    | ADRs (Architecture Decision Records) — the _why_ behind choices |
+| `04-Data-Models`         | Entity definitions, schemas, relationships                      |
+| `05-Module-Integrations` | How modules connect to each other                               |
 
 ## Start Here
 
@@ -23,8 +23,10 @@ This vault contains architecture decisions, domain concepts, and module designs 
 - [[Order Management — Overview]]
 - [[Work Order — Overview]]
 - [[Driver Management — Overview]]
-- [[VRP — Overview]] _(placeholder)_
-- [[Vehicle Maintenance — Overview]] _(placeholder)_
+- [[Vehicle Maintenance — Overview]]
+- [[Spare Parts — Overview]]
+- [[VRP — Overview]]
+- [[Billing — Overview]]  (sub-modules: [[AR — Customer Invoicing]] · [[AP — Subcontractor Payable]] · [[Driver Payout]])
 
 ## Core Concepts
 
@@ -35,8 +37,15 @@ This vault contains architecture decisions, domain concepts, and module designs 
 - [[Work Order]] · [[Work Order Stop]] · [[Work Order Vehicle]] · [[Work Order Driver]] · [[Route]]
 - [[Vehicle]] · [[Vehicle Type]]
 - [[Subcontractor]] · [[Subcontractor Rate]]
-- [[Driver]] · [[Driver Salary]] · [[Driver Rate]]
-- [[Cost Rule]] · [[Cost Event]] · [[Cost Per Km]] · [[Monthly Operational Cost]]
+- [[Driver]] · [[Driver License]] · [[Driver Salary]] · [[Driver Rate]]
+- [[License Type]]
+- [[Cost Rule]] · [[Cost Event]] · [[Cost Per Km]] · [[Monthly Operational Cost]] · [[Actual Cost]]
+- [[Fuel Type]] · [[Fuel Price Log]] · [[Fuel Log]]
+- [[Maintenance Order]] · [[Maintenance Order Item]] · [[Garage]] · [[Accident Detail]] · [[Labor Log]]
+- [[PM Item]] · [[PM Item Vehicle Type]] · [[Vehicle Document]] · [[Problem]]
+- [[Spare Part]] · [[Spare Part Detail]] · [[Spare Part Issue]] · [[Picking Request]]
+- [[Tire]] · [[Tire Position]] · [[Tire Depth Reading]]
+- [[Customer Invoice]] · [[Subcontractor Bill]] · [[Driver Payout]] · [[Payment]] · [[Credit Note]]
 
 ## Key Integration Points
 
@@ -44,8 +53,10 @@ This vault contains architecture decisions, domain concepts, and module designs 
 - [[Integration — Order × Work Order]]
 - [[Integration — Order × Cost Ledger]]
 - [[Integration — Vehicle Maintenance × Cost Ledger]]
+- [[Integration — Maintenance × Spare Parts]]
 - [[Integration — Driver × Cost Ledger]]
 - [[Integration — User × Cost Ledger]]
+- *(billing integrations to be written)* — Integration — AR × Order Mgmt · Integration — AP × Work Order · Integration — Driver Payout × Cost Ledger
 
 ## Tags Convention
 

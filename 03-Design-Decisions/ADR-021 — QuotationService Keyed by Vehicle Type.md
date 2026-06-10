@@ -72,3 +72,4 @@ Vehicle-type-specific cost rates already live in the Cost Ledger via [[Cost Per 
 - [[Model — Order to Work Order Chain]]
 - [[ADR-007 — PriceRule Mirrors CostRule]]
 - [[ADR-016 — Cost Per Km Buckets]]
+- [[ADR-040 — Single Active QuotationService per Customer Lane]]

@@ -2,7 +2,7 @@
 
 #concept #module/cost-ledger #module/vehicle-maintenance #status/active
 
-> A derived per-kilometer rate per vehicle, split into buckets (`fuel`, `maintenance`, `tire`) so each cost component is independently visible. Smooths lumpy events into stable rates for per-WO variable cost.
+> A derived per-kilometer rate per vehicle, split into buckets (`maintenance`, `tire`) so each cost component is independently visible. Smooths lumpy events into stable rates for per-WO variable cost. **Note**: per [[ADR-044]], the `fuel` bucket is **not stored** in `t_cost_per_km` — fuel cost on a WO is derived from `LPK × price_per_litre` directly, not from a per-km rate. The `FUEL` enum value is retained on `CostBucket` so the WO compute loop can invoke the fuel resolver, but the refresh job writes no FUEL row.
 
 ## Definition
 
@@ -10,11 +10,11 @@ Cost Per Km is a derived rate, computed per `(vehicle, bucket)`. It is **not sto
 
 ## Buckets
 
-| Bucket | Sources | Default lookback |
-|---|---|---|
-| `fuel` | [[Fuel Log]] events, manual fuel entries | 3 months |
-| `maintenance` | Repair events, scheduled service events, parts | 6 months |
-| `tire` | Tire purchase events, tire-specific work | 12 months |
+| Bucket        | Sources                                        | Default lookback | Stored in `t_cost_per_km`? |
+| ------------- | ---------------------------------------------- | ---------------- | -------------------------- |
+| `fuel`        | derived: `LPK × price_per_litre` ([[ADR-044]]) | n/a              | No                         |
+| `maintenance` | Repair events, scheduled service events, parts | 6 months         | Yes                        |
+| `tire`        | Tire purchase events, tire-specific work       | 12 months        | Yes                        |
 
 Buckets are extensible — new buckets (`lubricant`, `wash`) can be added without schema change. Each bucket has its own lookback window per its volatility profile.
 
@@ -36,40 +36,41 @@ Steps:
   3. cost_per_km(vehicle, bucket) = total_cost / total_km
 
 Example (vehicle V1, last 6 months):
-  fuel events:        420,000 baht, 28,000 km → 15.00/km
-  maintenance events: 180,000 baht, 28,000 km →  6.43/km
-  tire events:         84,000 baht, 28,000 km →  3.00/km
+  maintenance events: 180,000 baht, 28,000 km → 6.43 baht/km
+  tire events:         84,000 baht, 28,000 km → 3.00 baht/km
 
-Total variable cost rate: 24.43/km
+Variable cost rate fed to WO cost: 9.43 baht/km (maintenance + tire).
+Fuel cost on a WO is computed separately as LPK × price_per_litre × distance per [[ADR-044]] and is not stored in `t_cost_per_km`.
 ```
 
 ## Total Variable Cost on a Work Order
 
 ```
 WO.variable_cost =
-    Σ over buckets:
-        cost_per_km(vehicle, bucket, as_of=wo.date) × wo.actual_distance_km
+      (maintenance_cpk + tire_cpk) × wo.actual_distance_km
+    + resolved_lpk × price_per_litre(wo.date) × wo.actual_distance_km
 ```
 
-Equivalent: `(fuel_cpk + maintenance_cpk + tire_cpk) × wo.actual_distance_km`.
+The first term comes from `t_cost_per_km` (maintenance + tire buckets, baht/km).
+The fuel term is derived per [[ADR-044]] from `LPK × price_per_litre` — the fuel CPK bucket's litres/km value is **not** the same path used at WO compute (the WO path uses the resolved override-chain LPK directly, not the windowed observed LPK).
 
 ## Cold Start
 
-For a brand-new vehicle with no history in the lookback window, cost_per_km falls back to the **per-bucket default on [[Vehicle Type]]** — `default_fuel_per_km`, `default_maintenance_per_km`, `default_tire_per_km`. Locked by [[ADR-032 — Cost Per Km Cold-Start Default from Vehicle Type]].
+Applies to maintenance and tire only — fuel does not use `t_cost_per_km`. Locked by [[ADR-032 — Cost Per Km Cold-Start Default from Vehicle Type]].
 
-Resolution per `(vehicle, bucket)`:
+Resolution per `(vehicle, bucket)` for `maintenance` and `tire`:
 
 ```
 events_in_window = CostEvents matching (vehicle, bucket) in lookback window
 km_in_window     = km driven by vehicle in lookback window
 
 IF events_in_window non-empty AND km_in_window > 0:
-    cpk = Σ events.amount / km_in_window      (computed)
+    cpk = Σ events.amount / km_in_window      (computed baht/km)
 ELSE:
     cpk = vehicle.vehicle_type.default_<bucket>_per_km   (seed)
 ```
 
-Cold-start mode is per-bucket — a new vehicle may have stable fuel data after one month (high event volume) but no maintenance signal yet, in which case `fuel` reads computed and `maintenance` still reads default.
+Cold-start mode is per-bucket — a new vehicle may have a stable tire signal after one wear cycle but no maintenance signal yet, in which case `tire` reads computed and `maintenance` still reads default.
 
 Sub-contracted [[Vehicle]] rows do not consult CPK at all — sub-contract WO cost is shaped by [[Subcontractor Rate]] and the `subcontract_payout` event per [[ADR-029]].
 

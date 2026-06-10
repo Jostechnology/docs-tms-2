@@ -18,6 +18,7 @@ Fuel Logs are tied to **vehicles only**, not Work Orders. A driver may refuel be
 | `vehicle_id` | string | Vehicle that received the fuel |
 | `driver_id` | string | Driver who recorded the entry |
 | `refilled_at` | datetime | When the refill happened |
+| `odometer_km` | decimal? | Vehicle odometer at the time of refill. Nullable — operator may forget. Required input for [[Actual Cost]] cron eligibility per [[ADR-043]]. |
 | `liters` | decimal | Volume |
 | `amount_thb` | decimal | Total paid |
 | `station_name` | string | Free-text station / location |
@@ -54,9 +55,22 @@ Driver opens mobile app → "Log fuel"
 
 Edits and deletions of a Fuel Log must produce a corresponding reversal Cost Event — Cost Events are append-only per [[ADR-001 — Close and Replace, Never Mutate]].
 
+## Role in Actual Cost
+
+Two FuelLog rows that bracket a [[Work Order]] (most recent before `driving_started_at`, earliest after `work_ended_at`) are the input to [[Actual Cost]] generation. Per [[ADR-043 — ActualCost Cron Overrides wo.cost with Fuel-Derived Cost]] the cron uses:
+
+```
+fuel_efficiency_kmpl = (F2.odometer_km - F1.odometer_km) / F2.liters
+avg_price_per_liter  = F2.amount_thb / F2.liters
+```
+
+Both bracket rows must have `odometer_km` populated; otherwise the WO is skipped this pass and re-evaluated when the field is filled in. The "topped-up" assumption is operator discipline — partial refills produce wrong fuel-efficiency figures and wrong ActualCost.
+
 ## Related
 
 - [[Driver]] — submitter
 - [[Cost Event]]
+- [[Actual Cost]]
 - [[Integration — Fuel Log × Cost Ledger]]
 - [[ADR-001 — Close and Replace, Never Mutate]]
+- [[ADR-043 — ActualCost Cron Overrides wo.cost with Fuel-Derived Cost]]

@@ -58,3 +58,4 @@ Orders reference `quotation_id` for traceability but do not depend on Quotation 
 - [[ADR-020 — Service Is Per-Customer]]
 - [[ADR-021 — QuotationService Keyed by Vehicle Type]]
 - [[ADR-024 — Quotation Amendment After In-Progress]]
+- [[ADR-040 — Single Active QuotationService per Customer Lane]]

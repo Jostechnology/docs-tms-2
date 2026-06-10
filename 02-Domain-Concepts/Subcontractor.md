@@ -27,6 +27,7 @@ Per [[ADR-029 — Vehicle Pool Unified for In-House and Sub-Contract]], each sub
 
 - One Subcontractor → many [[Vehicle]] rows. One per `vehicle_type_id` the partner supplies. (E.g. Partner X supplies 22-wheel and 10-wheel → two Vehicle rows, both `ownership = sub_contracted`.)
 - One Subcontractor → many [[Subcontractor Rate]] rows. One per `(subcontractor, vehicle_type, method)` time-versioned by close-and-replace.
+- One Subcontractor → zero or many [[Subcontractor Location]] rows (per [[ADR-057]]) — physical yards / offices, used by the planner map. Pure metadata; no cost impact.
 
 The actual driver per trip is captured as denormalised fields on [[Work Order Driver]] (`external_driver_*`). Drivers are not modelled as standing rows under a Subcontractor in v1 — they rotate freely and the cost of dedup logic outweighs the analytics gain. See [[ADR-029]].
 
@@ -61,6 +62,8 @@ Past Work Orders that referenced these Vehicles continue to read fine — the ro
 
 - [[Vehicle]] — sub-contracted Vehicle rows reference Subcontractor
 - [[Subcontractor Rate]] — per-trip rates by vehicle type
+- [[Subcontractor Location]] — physical yards / offices for planner map display
 - [[Work Order]] — sub-contract WOs assign a sub-contracted Vehicle
 - [[Work Order Driver]] — denormalised external driver fields capture the partner's driver per trip
 - [[ADR-029 — Vehicle Pool Unified for In-House and Sub-Contract]]
+- [[ADR-057 — Subcontractor Multi-Yard via SubcontractorLocation]]

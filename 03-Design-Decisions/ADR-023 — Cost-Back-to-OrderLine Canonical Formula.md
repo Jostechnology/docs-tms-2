@@ -28,7 +28,7 @@ The flow needs:
 Let `WO` be a WorkOrder with `N = count(WorkOrderStop)`.
 
 ```
-wos.variable_cost  = (fuel_cpk + maintenance_cpk + tire_cpk)
+wos.variable_cost  = (fuel_cpk × multiplier_i + maintenance_cpk + tire_cpk)
                    × wos.distance_actual_km
 
 wos.fixed_share    = WO.fixed_cost_share / N
@@ -40,6 +40,8 @@ wos.cost = wos.variable_cost
          + wos.driver_share
          + wos.events_share
 ```
+
+`multiplier_i` is the per-leg fuel scaling factor from [[ADR-064 — Mass-Aware Per-Leg Fuel CPK]] — `1.0` when the tractor has no calibration (preserves legacy flat-per-km behaviour), otherwise `1 / (1 − tractor.mass_efficiency_coef × gross_mass_on_leg)`. Only the `fuel` bucket scales; `maintenance` and `tire` stay flat per km.
 
 | Component | Allocation | Why |
 |---|---|---|
@@ -64,16 +66,26 @@ Per-stop variable cost as defined above sums to `WO.variable_cost` exactly becau
 ### Roll-up
 
 ```
-OrderLocation.cost = Σ wos.cost
-                     WHERE wos.order_location_id = this.id
-                     -- usually one row; multiple rows when migration occurred
-                     -- (old wos status=migrated, new wos status=done)
+OrderLocation.cost (leaf)    = Σ wos.cost
+                                WHERE wos.order_location_id = this.id
+                                -- usually one row; multiple rows when migration
+                                -- occurred (old wos status=migrated, new wos
+                                -- status=done)
 
-OrderLine.cost     = Σ OrderLocation.cost             -- across this line's stops
+OrderLocation.cost (parent)  = Σ child.cost
+                                WHERE child.parent_order_location_id = this.id
+                                -- canonical pickup with execution-split children
+                                -- per [[ADR-039]]; aggregates per-WO leaves
+
+OrderLine.cost     = Σ OrderLocation.cost
+                     WHERE order_line_id = this.id
+                       AND parent_order_location_id IS NULL
 Order.cost         = Σ OrderLine.cost
 ```
 
-In the no-migration case, the OrderLocation has exactly one WorkOrderStop and the sum is degenerate. Migration ([[ADR-010 — Work Order Migration on Failure]]) is the only path that produces multiple WorkOrderStops per OrderLocation; both the migrated leg and the completing leg cost real money and both flow back to the OrderLocation.
+Leaf rows are: canonical OLs with no children, plus all execution-split children. Parent rows are canonical OLs with children — their cost rolls up from the children, never directly from `WorkOrderStop`s.
+
+In the simple case (no migration, no pickup split), every canonical OL has exactly one WorkOrderStop and the leaf branch degenerates to a single value. Migration ([[ADR-010 — Work Order Migration on Failure]]) produces multiple WorkOrderStops per leaf; both the migrated leg and the completing leg flow back via the leaf-branch sum. Pickup split ([[ADR-039 — VRP Pickup Split via OrderLocation Children]]) produces multiple leaves under one canonical; the parent-branch sum aggregates them.
 
 For pickups: `OrderLocation.cost` includes the leg cost regardless of stop type. Allocation of revenue is drops-only ([[Allocation Rule]]); cost allocation is per-stop because each stop genuinely consumes road.
 
@@ -114,3 +126,5 @@ VRP merge/split changes which `WO` a `WorkOrderStop` belongs to. It does not cha
 - [[ADR-015 — Per-WO Cost Events]]
 - [[ADR-016 — Cost Per Km Buckets]]
 - [[ADR-019 — Driver Salary Allocation by Duration Share]]
+- [[ADR-039 — VRP Pickup Split via OrderLocation Children]]
+- [[ADR-064 — Mass-Aware Per-Leg Fuel CPK]]

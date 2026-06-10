@@ -71,3 +71,4 @@ If only one vehicle type is offered for a Service, step 3 collapses to default s
 - [[ADR-007 — PriceRule Mirrors CostRule]]
 - [[ADR-021 — QuotationService Keyed by Vehicle Type]]
 - [[ADR-022 — PriceRule per_km Uses Quoted Distance, cost_plus Dropped]]
+- [[ADR-040 — Single Active QuotationService per Customer Lane]]

@@ -24,7 +24,9 @@ Both primitives carry a `cost_classification` field (`fixed_time` / `variable_us
 
 ### Layer 2 — Rate Calculation
 
-Derived rates computed from Layer 1 data over a lookback window. Primary use case: [[Cost Per Km]] for vehicles, computed per bucket (`fuel`, `maintenance`, `tire`) — see [[ADR-016 — Cost Per Km Buckets]]. Rates are recalculated periodically (weekly/monthly), not per-query.
+Derived rates computed from Layer 1 data over a lookback window. Primary use case: [[Cost Per Km]] for vehicles, computed per bucket (`maintenance`, `tire`) — see [[ADR-016 — Cost Per Km Buckets]]. Rates are recalculated periodically (weekly/monthly), not per-query.
+
+The `fuel` bucket of [[Cost Per Km]] is no longer read by the cost-compute path — fuel cost is derived from `LPK × price_per_litre × distance` per [[ADR-044 — Fuel Price Decoupling via FuelType and FuelPriceLog]]. LPK lives on [[Vehicle Type]] / [[Vehicle]]; price comes from the daily-synced [[Fuel Price Log]] keyed by [[Fuel Type]]. The `FUEL` bucket of CostPerKm remains in the schema for analytics (historical baht/km from FuelLogs over a window) but is not consulted at WO compute.
 
 ### Layer 3 — Per-Work-Order Cost Allocation
 
@@ -39,6 +41,12 @@ work_order.cost =
 ```
 
 This is the operational view — used for pricing, route profitability, accept/decline decisions. See [[Integration — Order × Cost Ledger]].
+
+### Layer 4 — Actual Cost Override (Fuel-Derived)
+
+When real [[Fuel Log]] data brackets a closed [[Work Order]] (a refill before driving, a refill after work ended, both with odometer captured), an [[Actual Cost]] cron generates a more precise cost snapshot. Per [[ADR-043 — ActualCost Cron Overrides wo.cost with Fuel-Derived Cost]], the snapshot replaces the CPK fuel figure with `(odometer_diff / liters) × (price / liters) × wo.distance` and **overwrites** `wo.cost`. Tire and maintenance components remain CPK-derived.
+
+The ActualCost row preserves the derivation for audit and is versioned (active / superseded) when re-generated. `wo.cost` therefore has two write paths: the formula at WO close, and ActualCost cron later when fuel data permits. The ActualCost row is the explanation of any cost figure on a fuel-satisfied WO.
 
 ## Key Design Principles
 
@@ -74,6 +82,9 @@ This is the operational view — used for pricing, route profitability, accept/d
 - [[ADR-017 — Append-Only CostEvents]]
 - [[ADR-018 — Negative Amounts and Disposal]]
 - [[ADR-019 — Driver Salary Allocation by Duration Share]]
+- [[ADR-023 — Cost-Back-to-OrderLine Canonical Formula]]
+- [[ADR-043 — ActualCost Cron Overrides wo.cost with Fuel-Derived Cost]]
+- [[ADR-044 — Fuel Price Decoupling via FuelType and FuelPriceLog]]
 
 ## Connects To
 

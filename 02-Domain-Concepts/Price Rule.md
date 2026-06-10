@@ -28,13 +28,13 @@ Revenue never reads from cost. Revenue is also independent of VRP — `per_km` r
 
 ## Methods
 
-| Method | Params | Revenue formula |
-|---|---|---|
-| `flat` | `{ amount }` | `amount` |
-| `per_km` | `{ rate_per_km, min?, max? }` | `rate_per_km × OrderLine.quoted_distance_km` |
-| `per_weight` | `{ rate_per_kg, min?, max? }` | `rate_per_kg × Σ order_location.weight_kg` |
-| `per_stop` | `{ rate_per_stop }` | `rate_per_stop × count(drop stops)` |
-| `tiered` | `{ tiers: [{up_to_km, rate}, ...] }` | Lookup by `OrderLine.quoted_distance_km` band |
+| Method       | Params                               | Revenue formula                               |     |
+| ------------ | ------------------------------------ | --------------------------------------------- | --- |
+| `flat`       | `{ amount }`                         | `amount`                                      |     |
+| `per_km`     | `{ rate_per_km, min?, max? }`        | `rate_per_km × OrderLine.quoted_distance_km`  |     |
+| `per_weight` | `{ rate_per_kg, min?, max? }`        | `rate_per_kg × Σ order_location.weight_kg`    |     |
+| `per_stop`   | `{ rate_per_stop }`                  | `rate_per_stop × count(drop stops)`           |     |
+| `tiered`     | `{ tiers: [{up_to_km, rate}, ...] }` | Lookup by `OrderLine.quoted_distance_km` band |     |
 
 `cost_plus` was removed by [[ADR-022]]. Bespoke cost-plus contracts use the manual-override path on `Order.billable_revenue` at close time.
 

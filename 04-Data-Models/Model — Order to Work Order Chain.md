@@ -304,7 +304,7 @@ Existing ADRs that this model depends on:
 - [[ADR-016 — Cost Per Km Buckets]]
 - [[ADR-019 — Driver Salary Allocation by Duration Share]]
 
-## Refinements Held for v2
+## Refinements Held for #v2
 
 | Item | What it improves |
 |---|---|

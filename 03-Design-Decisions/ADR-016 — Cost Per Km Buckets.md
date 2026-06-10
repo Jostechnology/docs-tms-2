@@ -4,7 +4,7 @@
 
 ## Status
 
-Accepted
+Accepted. **The `tire` bucket is superseded for trip-cost computation by [[ADR-058 — Per-Mounted-Tire Amortization with Mileage Accrual]]** — tire cost on a WO is now the sum of per-tire amortization across the tires actually mounted on the vehicle on that date, not a vehicle-level CPK average. The `fuel` and `maintenance` buckets are unaffected; CostEvents for tires still flow into the ledger.
 
 ## Context
 

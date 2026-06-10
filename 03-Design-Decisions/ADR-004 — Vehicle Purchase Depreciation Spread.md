@@ -92,9 +92,41 @@ When recording a vehicle purchase, the user must provide:
 
 - Purchase price
 - Expected useful life (years or days)
+- Purchase date
+- Mode (`cash` or `hire_purchase`)
+- For `hire_purchase`: down payment, monthly installment, installment count
 - (Future) Residual value estimate
 
 The system auto-creates both the cost event and the depreciation rule.
+
+## Plan Storage for Display / Edit
+
+Per [[ADR-001 — Close-and-Replace Pattern for CostRule]] the rule itself is immutable — "editing" is close-and-replace. But the frontend still needs to display the original inputs (purchase price, expected life, down payment, installment plan) and pre-fill them when the operator opens the edit form.
+
+These inputs live as **structured JSON** in `CostRule.metadata_` on the depreciation rule. The free-form `notes` column is reserved for operator commentary.
+
+```jsonc
+// cash mode
+{
+  "mode": "cash",
+  "purchase_price": "1000000",
+  "expected_life_years": 5.0,
+  "purchase_date": "2026-05-05"
+}
+
+// hire_purchase mode
+{
+  "mode": "hire_purchase",
+  "purchase_price": "1000000",
+  "expected_life_years": 5.0,
+  "purchase_date": "2026-05-05",
+  "down_payment": "200000",
+  "monthly_installment": "16000",
+  "installment_count": 60
+}
+```
+
+The frontend reads these directly. Vehicle table is **not** extended with depreciation columns — that would duplicate ledger data and conflict with [[ADR-001]]. To "edit" any field, the operator closes the open depreciation rule (`effective_until = today`) and re-runs `setup_purchase` with new inputs; a new rule with new `metadata_` is opened.
 
 ## Consequences
 

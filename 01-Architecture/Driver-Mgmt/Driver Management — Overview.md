@@ -65,11 +65,11 @@ Drivers submit [[Fuel Log]] entries from the mobile app. Each entry inserts a [[
 
 ### Layer 5 — License Tracking
 
-Driver records hold licence fields: number, **classes held** (array — e.g. `['B', 'C']`), issued/expiry dates. A daily check flags drivers whose `license_expiry_date` falls within 30 days for the controller dashboard.
+A Driver may hold multiple [[Driver License]] rows of different [[License Type]]s — each license carries its own number and `expiry_date`. Eligibility on assignment is per-license: the driver must hold at least one non-expired Driver License whose `license_type` matches the assigned [[Vehicle Type]]'s `required_license_types`.
 
-Assigning a Driver as **main** on a Work Order with vehicle of type `T` is silent when `driver.license_expiry_date >= wo.date AND (driver.license_classes ∩ T.required_license_classes) ≠ ∅`. Either condition failing triggers the soft-block flow — warning + required free-text override reason recorded on [[Work Order Driver]]. See [[ADR-026 — Vehicle Type License Requirement and Driver Filter]].
+**Expiry surfacing**: the daily [[Problem]] scanner ([[ADR-041 — Generic Problem Entity for Compliance and PM Tracking]]) generates `license_expiry` problems when `today + license_type.warning_days >= dl.expiry_date`. The default buffer is 30 days, configurable per [[License Type]]. The problem feed is decision support — it does not block assignment.
 
-Helpers are not licence-checked.
+**Soft-block on assignment**: assigning a Driver as **main** on a Work Order with vehicle of type `T` is silent when the driver holds at least one active license matching `T.required_license_types` whose `expiry_date >= wo.date`. Failing the check triggers the soft-block flow — warning + required free-text override reason recorded on [[Work Order Driver]]. See [[ADR-026 — Vehicle Type License Requirement and Driver Filter]]. Helpers are not licence-checked.
 
 ## Key Design Principles
 

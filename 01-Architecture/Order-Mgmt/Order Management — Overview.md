@@ -104,6 +104,7 @@ See [[Scenarios — Order to Invoice]] for end-to-end walkthroughs: happy path, 
 - [[Integration — Order × Work Order]] — how stops flow to execution
 - [[Integration — Order × Cost Ledger]] — delivery cost vs order revenue for profitability
 - [[Work Order — Overview]] — execution layer
+- [[VRP — Overview]] — planner-driven routing helper that batches orders into Work Orders
 
 ## Open Questions
 

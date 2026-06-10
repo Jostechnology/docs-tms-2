@@ -23,6 +23,14 @@ This model is locked by [[ADR-029 — Vehicle Pool Unified for In-House and Sub-
 | `purchase_date` | date? | Owned only. Drives the depreciation rule per [[ADR-004]]. |
 | `disposal_date` | date? | Set when `status` transitions to `disposed`. See [[ADR-018]]. |
 | `current_odometer` | decimal? | Owned/leased only. Updated by latest WO close. |
+| `max_payload_kg` | decimal? | Per-vehicle override of [[Vehicle Type]]`.max_payload_kg`. NULL = inherit from type. Use for modified trucks (extended bed, lifted suspension, custom rebuild). |
+| `max_volume_m3` | decimal? | Per-vehicle override of [[Vehicle Type]]`.max_volume_m3`. Same NULL = inherit semantics. |
+| `fuel_type_id` | int? | Per-vehicle override of [[Vehicle Type]]`.default_fuel_type_id`. NULL = inherit from type. Use when one vehicle in the fleet runs on a different fuel grade (e.g. one truck on B7 while the rest run regular diesel). See [[ADR-044]]. |
+| `fuel_lpk` | decimal? | Per-vehicle override of [[Vehicle Type]]`.default_fuel_lpk`. Litres per km. NULL = inherit from type. Use when measured consumption diverges materially from the class baseline (modified powertrain, calibrated route data). |
+| `brand` | string? | Manufacturer (e.g. Hino, Volvo, Isuzu). Identification only — does not affect cost, VRP, or licence logic. Null for sub-contracted slots. |
+| `model` | string? | Manufacturer model designation (e.g. 700, FH16, FTR). Identification only. Null for sub-contracted slots. |
+| `chassis_number` | string? | VIN / chassis serial from registration. Unique when set. Null for sub-contracted slots. |
+| `engine_number` | string? | Engine serial from registration. Null for sub-contracted slots. |
 | `notes` | string | |
 
 **Constraints:**
@@ -31,6 +39,8 @@ This model is locked by [[ADR-029 — Vehicle Pool Unified for In-House and Sub-
 - `subcontractor_id IS NOT NULL ⟺ ownership = sub_contracted`
 - `purchase_date IS NOT NULL` if `ownership = owned`
 - One sub-contract Vehicle per `(subcontractor_id, vehicle_type_id)` — a partner has one slot per type they offer.
+- `chassis_number` is UNIQUE when not null (one chassis = one truck globally).
+- `brand`, `model`, `chassis_number`, `engine_number` MUST be null when `ownership = sub_contracted` — partner-owned, the actual asset varies per trip ([[ADR-029]]).
 
 ## Ownership Modes
 
@@ -71,6 +81,10 @@ Four rows, total. Across hundreds of sub-contract trips, this stays four rows. E
 
 VRP sees these four rows alongside owned/leased rows in the same supply pool. Cost evaluation per row reads [[Subcontractor Rate]] for sub-contracted; per-WO formula for in-house.
 
+## Identification
+
+`brand`, `model`, `chassis_number`, `engine_number` are descriptive registration fields — surfaced in fleet-list UI and document export, but not consumed by costing, VRP, or licence logic. All optional. `chassis_number` carries a global UNIQUE constraint when set. For sub-contracted slots they MUST be null (partner asset, varies per trip — see [[ADR-029]]).
+
 ## Maintenance Linkage
 
 Maintenance for owned/leased vehicles is recorded as [[Cost Event]]s with `entity_type = vehicle`, `entity_id = vehicle_id`. These feed the maintenance and tire CPK buckets per [[ADR-016]] and the per-WO `variable_cost` term in [[ADR-023]]. See [[Vehicle Maintenance — Overview]] and [[Integration — Vehicle Maintenance × Cost Ledger]].
@@ -85,14 +99,40 @@ Leased vehicle has no purchase event; instead a `fixed_time` [[Cost Rule]] repre
 
 Sub-contract slot has neither — no purchase, no depreciation, no disposal.
 
+## Capacity Override
+
+`max_payload_kg` and `max_volume_m3` are nullable per-vehicle overrides of the [[Vehicle Type]] default. Resolution rule:
+
+```
+effective_payload_kg = vehicle.max_payload_kg ?? vehicle_type.max_payload_kg
+effective_volume_m3  = vehicle.max_volume_m3  ?? vehicle_type.max_volume_m3
+```
+
+Use the override only when the physical asset diverges from the class baseline — extended bed, lifted suspension, custom modification. Standard fleet vehicles leave both NULL and inherit the type defaults. VRP capacity filtering and load-aware routing read the resolved value.
+
+`axle_count` and other class-level facts continue to live only on [[Vehicle Type]] — no override path.
+
+## Tire Layout
+
+Tire positions live in a flat `1..MAX_TIRE_POSITIONS` (default 40) integer space shared by every vehicle in the system. The legacy per-vehicle-type `m_tire_layout` catalog has been dropped — every Vehicle accepts any index in range; only the **occupancy invariant** (no two open spans at the same `(vehicle_id, position_index)`) is enforced. `MAX_TIRE_POSITIONS` is a constant in `app/con_sqlalchemy.py` — bump it there if the ceiling ever needs to grow. See [[Tire Position]] for the per-mount validation rule.
+
+## Fuel Override
+
+`fuel_type_id` and `fuel_lpk` follow the same nullable-override pattern. Resolution at WO cost-compute time:
+
+```
+resolved_fuel_type = vehicle.fuel_type_id ?? vehicle_type.default_fuel_type_id
+resolved_lpk       = vehicle.fuel_lpk     ?? vehicle_type.default_fuel_lpk
+```
+
+Use overrides when a single asset deviates from the class baseline — different fuel grade (one truck on B7 while the rest run regular diesel), or measured consumption that diverges materially from the type default (modified powertrain, calibrated long-haul route average). Standard fleet vehicles leave both NULL and inherit. See [[ADR-044]].
+
 ## Held for v2
 
 | Field | Why deferred |
 |---|---|
 | `acquired_at` audit, owner contact | Multi-tenant ownership detail; only matters when the asset register expands beyond the trip system. |
 | `gps_device_id`, telematics linkage | When live tracking lands. Currently odometer is captured at WO close. |
-
-Capacity (`max_payload_kg`, `max_volume_m3`, `axle_count`) lives on [[Vehicle Type]] — same value for all instances of a type — not on Vehicle.
 
 ## Related
 
@@ -110,3 +150,5 @@ Capacity (`max_payload_kg`, `max_volume_m3`, `axle_count`) lives on [[Vehicle Ty
 - [[ADR-018 — Negative Amounts and Disposal]]
 - [[ADR-029 — Vehicle Pool Unified for In-House and Sub-Contract]]
 - [[ADR-030 — Tractor and Trailer as WorkOrderVehicle Junction]]
+- [[ADR-044 — Fuel Price Decoupling via FuelType and FuelPriceLog]]
+- [[Fuel Type]] · [[Fuel Price Log]]

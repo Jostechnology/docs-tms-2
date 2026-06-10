@@ -6,7 +6,7 @@
 
 ## Definition
 
-An Order represents what a customer wants done for a given trip or job. It contains one or more [[Order Line]]s — each an instance of a [[Quotation Service]] selected from the customer's [[Quotation]] catalog. Revenue is aggregated from Order Lines. Cost is aggregated from Order Lines (derived through OrderLocations and WorkOrderStops per [[ADR-023 — Cost-Back-to-OrderLine Canonical Formula]]).
+An Order represents what a customer wants done for a given trip or job. It contains one or more [[Order Line]]s. The typical line is an instance of a [[Quotation Service]] selected from the customer's [[Quotation]] catalog (quotation-mode); a line may also be authored inline at order time without any Quotation Service reference (spot-mode) per [[ADR-048 — Order Can Stand Alone, Quotation Optional]]. Revenue is aggregated from Order Lines. Cost is aggregated from Order Lines (derived through OrderLocations and WorkOrderStops per [[ADR-023 — Cost-Back-to-OrderLine Canonical Formula]]).
 
 Execution is handled by [[Work Order]]s via [[Work Order Stop]]s. The Order layer never moves; VRP can re-shape WorkOrders freely below it.
 
@@ -16,15 +16,14 @@ Execution is handled by [[Work Order]]s via [[Work Order Stop]]s. The Order laye
 |---|---|---|
 | `order_id` | string | Unique identifier |
 | `customer_id` | string | [[Customer]] who placed the order |
-| `quotation_id` | string | Source [[Quotation]] (traceability) |
 | `status` | enum | `pending` → `in_progress` → `completed` \| `cancelled` |
 | `closure_type` | enum | `auto` (all stops done) or `manual` (user forced close) |
 | `closure_note` | string | Reason for manual close |
-| `revenue` | decimal | `Σ OrderLine.revenue` — aggregated at confirmation |
+| `revenue` | decimal | `Σ OrderLine.revenue + Σ OrderProductLine.total` — aggregated at confirmation. For transport-only orders equals `Σ OrderLine.revenue`. See [[ADR-049 — Product Sales Extension (Model B)]]. |
 | `cost` | decimal | **Derived.** `Σ OrderLine.cost`. Computed on read; cached at WO close. |
 | `billable_revenue` | decimal | What to invoice — computed per policy, or user-confirmed on manual close |
 | `billable_revenue_source` | enum | `computed` or `manual_override` |
-| `effective_invoice_policy` | enum | `all_or_nothing` or `per_stop` — resolved from Order > Quotation > Customer |
+| `effective_invoice_policy` | enum | `all_or_nothing` or `per_stop` — resolved from Order override, falls back to Customer default ([[ADR-011 — Partial Invoice Policy per Customer]]) |
 | `invoice_policy_override` | enum | Optional explicit override for this Order |
 | `created_at` | datetime | |
 | `completed_at` | datetime | Set when `status` transitions to `completed`. Used by invoice query. |
@@ -43,6 +42,7 @@ pending|in_progress ─── operator cancels         ──▶ cancelled
 
 ## Structure
 
+**Transport-only (base):**
 ```
 Order
   ├── OrderLine A  (e.g. "BKK → CNX" 10-wheel, revenue=15,000)
@@ -61,6 +61,21 @@ Order.revenue = 15,000 + 12,000 = 27,000
 Order.cost    = OrderLine A cost + OrderLine B cost  (derived through WorkOrderStops)
 ```
 
+**Bundled — transport + goods (Model B):**
+```
+Order
+  ├── OrderLine A  (transport, revenue=15,000)
+  │     └── OrderLocations: [OL1 pickup BKK, OL2 drop CNX]
+  │
+  ├── OrderProductLine 1  (SKU-A × 50 × 200฿, total=10,000) → OL2 drop CNX
+  └── OrderProductLine 2  (SKU-B × 12 × 500฿, total=6,000)  → OL2 drop CNX
+
+Order.revenue = 15,000 (transport) + 16,000 (goods) = 31,000
+Invoice: Section A (goods) + Section B (transport)
+```
+
+See [[ADR-049 — Product Sales Extension (Model B)]] and [[Order Product Line]].
+
 ## Billable Revenue
 
 `billable_revenue` = what appears on invoice.
@@ -70,11 +85,10 @@ Order.cost    = OrderLine A cost + OrderLine B cost  (derived through WorkOrderS
 
 On manual close, operator confirms or overrides. `billable_revenue_source` tracks whether system-computed or user-set.
 
-`effective_invoice_policy` resolution:
+`effective_invoice_policy` resolution (2-step per [[ADR-048 — Order Can Stand Alone, Quotation Optional]]):
 ```
 1. Order.invoice_policy_override   (if set)
-2. Quotation.default_invoice_policy
-3. Customer.default_invoice_policy
+2. Customer.default_invoice_policy
 ```
 
 See [[ADR-011 — Partial Invoice Policy per Customer]].
@@ -110,7 +124,7 @@ Invoice = `Σ Order.billable_revenue WHERE customer=X AND completed_at IN period
 
 - [[Customer]] — owner
 - [[Order Line]] — service instances within this order
-- [[Quotation]] — source catalog
+- [[Quotation Service]] — source catalog (via OrderLine.quotation_service_id — no direct Order → Quotation link)
 - [[Work Order]] — execution (via Order Location → Work Order Stop)
 - [[Model — Order to Work Order Chain]]
 - [[Integration — Quotation × Order]]
@@ -121,3 +135,6 @@ Invoice = `Σ Order.billable_revenue WHERE customer=X AND completed_at IN period
 - [[ADR-011 — Partial Invoice Policy per Customer]]
 - [[ADR-023 — Cost-Back-to-OrderLine Canonical Formula]]
 - [[ADR-024 — Quotation Amendment After In-Progress]]
+- [[ADR-048 — Order Can Stand Alone, Quotation Optional]]
+- [[ADR-049 — Product Sales Extension (Model B)]]
+- [[Order Product Line]] — goods sold on this order (Model B)

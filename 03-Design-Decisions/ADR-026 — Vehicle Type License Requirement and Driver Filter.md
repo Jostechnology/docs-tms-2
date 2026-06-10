@@ -21,24 +21,40 @@ The check should remain a **soft-block**, not a hard reject — operations somet
 
 ## Decision
 
-**Vehicle Type carries the licence classes required to operate it. Driver carries the licence classes held. WorkOrderDriver carries audit fields for any override.**
+**Vehicle Type carries the licence types required to operate it (via a many-to-many to [[License Type]]). Each [[Driver]] holds zero or more [[Driver License]] rows — one per physical license document. [[Work Order Driver]] carries audit fields for any override.**
+
+This supersedes the earlier flat-field design (`Driver.license_classes` as JSON array, `VehicleType.required_license_classes` as JSON array). Replaced by proper entities to support multiple licenses per driver and the Thai multi-type license system.
 
 ### Schema
 
-[[Vehicle Type]] (new concept doc):
+[[License Type]] (new entity):
 
 | Field | Notes |
 |---|---|
-| `vehicle_type_id` | PK |
-| `name` | Display name (4-wheel, 10-wheel, 18-wheel, ...) |
-| `required_license_classes` | Array. Driver must hold **at least one** of these to drive this vehicle type without override. |
+| `license_type_id` | PK |
+| `code` | Short unique code (e.g. `T2`, `T3`) |
+| `name` | Full name (e.g. `ประเภทที่ 3`) |
+| `description` | Optional scope notes |
 
-[[Driver]]:
+[[Vehicle Type]]:
 
-| Field | Status | Notes |
-|---|---|---|
-| `license_classes` | **CHANGED** — was `license_type` string. Array of held classes (e.g. `['B', 'C']`). |
-| `license_no`, `license_issued_date`, `license_expiry_date` | Keep |
+| Field | Notes |
+|---|---|
+| `required_license_types` | Many-to-many → [[License Type]] via junction `m_vehicle_type_license_type`. Driver must hold at least one matching active, non-expired [[Driver License]]. |
+
+[[Driver License]] (new entity, replaces flat license fields on Driver):
+
+| Field | Notes |
+|---|---|
+| `driver_license_id` | PK |
+| `driver_id` | FK → [[Driver]] |
+| `license_type_id` | FK → [[License Type]] |
+| `license_no` | Document number |
+| `issued_date` | Nullable |
+| `expiry_date` | Nullable — some types don't expire |
+| `is_active` | Soft-disable without deletion |
+
+[[Driver]]: flat license fields (`license_no`, `license_classes`, `license_issued_date`, `license_expiry_date`) **removed**. License data lives entirely on [[Driver License]].
 
 [[Work Order Driver]] gains override audit fields, all NULL unless the override fires:
 
@@ -50,26 +66,27 @@ The check should remain a **soft-block**, not a hard reject — operations somet
 
 ### Soft-Block Rule
 
-On assigning a Driver as `main` to a Work Order with vehicle of type `T`:
+On assigning a Driver as `main` to a Work Order with vehicle of type `T` on `wo_date`:
 
 ```
-allowed = (
-    driver.license_expiry_date IS NOT NULL
-    AND driver.license_expiry_date >= work_order.date
-    AND (driver.license_classes ∩ T.required_license_classes) ≠ ∅
+eligible = any(
+    dl.license_type_id IN T.required_license_types
+    AND dl.is_active = true
+    AND (dl.expiry_date IS NULL OR dl.expiry_date >= wo_date)
+    for dl in driver.licenses
 )
 ```
 
 | Outcome | Behaviour |
 |---|---|
-| `allowed = true` | Save junction row silently. Override fields stay NULL. |
-| `allowed = false` | Show warning describing the failed condition (expired vs. missing class). Require explicit "Proceed anyway" + non-empty `license_override_reason`. Record `*_by_user_id`, `*_at`, `*_reason`. |
+| `eligible = true` | Save junction row silently. Override fields stay NULL. |
+| `eligible = false` | Show warning. Require explicit "Proceed anyway" + non-empty `license_override_reason`. Record `*_by_user_id`, `*_at`, `*_reason`. |
 
 Helpers are not licence-checked. They may not hold a licence at all.
 
 ### Filter UX
 
-The `main` driver dropdown defaults to filtering by `(driver.license_classes ∩ T.required_license_classes) ≠ ∅` and `license_expiry_date >= work_order.date`. A "Show all drivers" toggle reveals the full list — picking from the unfiltered list triggers the soft-block flow above.
+The `main` driver dropdown defaults to filtering to drivers with at least one active, non-expired [[Driver License]] matching any of `T.required_license_types`. A "Show all drivers" toggle reveals the full list — picking from the unfiltered list triggers the soft-block flow above.
 
 For helpers there is no filter — full driver list is shown.
 
@@ -99,6 +116,8 @@ Override frequency by user/customer/period is the operational signal — frequen
 ## Related
 
 - [[Driver]]
+- [[Driver License]] — replaces flat license fields on Driver
+- [[License Type]] — the license class catalog
 - [[Vehicle Type]]
 - [[Work Order Driver]]
 - [[Work Order]]
