@@ -91,3 +91,5 @@ Conflate Driver into the User table with `role=driver`. Rejected — a driver wh
 - [[Integration — User × Cost Ledger]]
 - [[ADR-005 — Finance vs Operations Cost Views]]
 - [[ADR-012 — Multi-Driver Work Order (Main + Helpers)]]
+
+- [[ADR-106 — Per-Vehicle Overhead Allocation via km-Share]] — amends this: permits report-side km-share overhead allocation per vehicle/type (never persisted)

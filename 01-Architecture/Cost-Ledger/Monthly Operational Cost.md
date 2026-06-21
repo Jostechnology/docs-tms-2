@@ -107,3 +107,5 @@ Finance occasionally needs a fully-loaded trip cost view (pricing decisions, ext
 - [[ADR-070 — Operation Cost Two-Table Model]] (superseded — kept for context)
 - [[Report — Monthly Operational Cost]]
 - [[Reports — Overview]]
+
+- [[ADR-106 — Per-Vehicle Overhead Allocation via km-Share]] — report-side per-vehicle/type burden split (km-weighted) over this pot

@@ -60,3 +60,4 @@ Never replace the actual number — only supplement it.
 - **Good:** The gap between views provides fleet utilization insight
 - **Tradeoff:** Two cost numbers for the "same thing" — requires clear labeling in UI
 - **Tradeoff:** Users need to understand which view to use when — documentation/training needed
+- [[ADR-106 — Per-Vehicle Overhead Allocation via km-Share]] — amends this: permits report-side km-share overhead allocation per vehicle/type (never persisted)
