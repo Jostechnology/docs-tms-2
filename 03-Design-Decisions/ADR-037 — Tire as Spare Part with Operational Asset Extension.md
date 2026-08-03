@@ -6,6 +6,8 @@
 
 Accepted (refined by [[ADR-053]] for the **mount trigger** — Tire row + Tire Position are now created at [[Maintenance Order]] close, not at PR pick). Tires fold into the [[Spare Part]] inventory chain (PO, goods receipt, in/out, cycle count, log) while preserving their operational identity through a separate `Tire` asset row. The legacy `Tire` table that hybrid-modelled both inventory fields and operational fields is split.
 
+**Further amended by [[ADR-110 — Vehicle-Supplied Tires Carry Zero Cost Basis]]:** `source_spare_part_detail_id` becomes **nullable** and a `Tire.origin` discriminator is added. A tire that arrives mounted on a vehicle (never passed through inventory) has no `SparePartDetail` origin. The "every tire has an inventory origin" invariant below holds only for `origin = goods_receipt` tires.
+
 ## Context
 
 The legacy schema models `m_tire` as a free-standing entity. It has both inventory fields (`tire_serial`, `purchase_date`, `tire_price`, `tire_brand/model/size`, `max_mileage`) and operational fields (`vehicle_id`, `tire_position`, `tread_depth`, `mileage`). It does not flow through the spare parts inventory chain. Consequence:

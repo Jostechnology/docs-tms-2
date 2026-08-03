@@ -12,6 +12,8 @@ When a logistics company buys a vehicle for 1,000,000 on May 5th, recording it a
 
 ## Decision
 
+> **Onboarding mode (amended by [[ADR-111 — Fleet Onboarding Opening Balance]]):** this ADR covers a vehicle *purchased through the platform*. A vehicle *already owned* and brought on at migration is entered as an opening balance — a depreciation rule built from **net book value over remaining life**, and **no purchase CostEvent** (no cash left the account on this platform). The two-record decision below applies to the `new_purchase` mode only.
+
 **A vehicle purchase creates two things:**
 
 1. A **[[Cost Event]]** for the full purchase amount (for accounting/finance — the money did leave the account on that date)

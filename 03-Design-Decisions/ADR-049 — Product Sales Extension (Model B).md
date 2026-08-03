@@ -258,7 +258,7 @@ VRP sees two stops at location 19, orders them consecutively. Driver's manifest 
 
 ## Extensions
 
-- [[ADR-075 — Product Sourcing, Inventory, COGS, and Invoice Presentation]] — lifts the "no products on pickup" rule for procurement pickups, adds operator-as-buyer sourcing, per-supplier inventory, COGS tracking via Cost Ledger, and per-line invoice presentation (itemised vs all-in). The base ADR-049 contract for customer-owned-goods orders is unchanged.
+- [[ADR-075 — Product Sourcing, Inventory, COGS, and Invoice Presentation]] — lifts the "no products on pickup" rule for procurement pickups, adds operator-as-buyer spot sourcing, COGS tracking via Cost Ledger, and per-line invoice presentation (itemised vs all-in). *(Its per-supplier inventory layer was later retired by [[ADR-115 — Spot-Only Product Sourcing (Retire Stocked Inventory)|ADR-115]] — sourcing is spot-only.)* The base ADR-049 contract for customer-owned-goods orders is unchanged.
 
 ## Related
 

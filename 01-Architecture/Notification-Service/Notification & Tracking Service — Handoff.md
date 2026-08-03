@@ -16,6 +16,7 @@ Everything else is free to change independently. These two are frozen jointly an
 
 1. **Event-in schema** — the typed trip events TMS emits ([[ADR-089 — Domain Event Backbone and Outbound Notification Boundary]] piece 1). Transition events (`wo.started`, `stop.arrived`, `stop.delivered`, `stop.failed`, `stop.departed`, `stop.load_start/end`) and projection events (`eta.slipped`, `stop.projected_miss`, `stop.stalled`). Payloads carry **IDs + scalars + `tenant_id` only** — never nested order graphs.
 2. **Tracking read shape** — the JSON the public tracking page requests from TMS: status timeline + current GPS + ETA for a trip token. Defined as a fixture now; backed by one TMS read endpoint later.
+   > **Amended 2026-07-27.** [[ADR-124 — Customer Tracking Link (Scoped Public Read over a Frozen Order Set)]] specifies that endpoint, and the shape is **not** the fixture's. A tracking link covers **a frozen set of one customer's orders**, whose stops may span several work orders — so the payload is rooted on `orders[]` with `trips` as a side lookup, not the fixture's single `trip_id` + single `eta`. The wire call is unchanged (`GET {TMS_TRACKING_URL}?token=…`); only the body differs. Cheap to amend because workstream 5 was never built — the fixture and `app/routers/tracking.py` are its only consumers. Also: `message_templates._tracking_footer` builds `?trip_id=…`, not `?token=…`, and already diverges from this service's own BFF — fix it to the token URL.
 
 Until TMS is ready, the provider develops against a **mock event publisher** (a first-class tool — a script/UI that fires sample events on demand) and a **fixture** of the tracking read shape. The same mock publisher becomes the integration test harness later.
 
@@ -40,14 +41,14 @@ flowchart LR
   end
 
   subgraph NS["Notification & Tracking Service (intern owns)"]
-    mockpub["mock event publisher\n(dev + test harness)"]
-    consumer["event consumer\n(dispatch by type)"]
+    mockpub["mock event publisher<br/>(dev + test harness)"]
+    consumer["event consumer<br/>(dispatch by type)"]
     registry[("tenant ↔ OA registry")]
-    linking[("recipient linking\n& consent")]
-    templates["message templates\n(Thai Flex cards)"]
+    linking[("recipient linking<br/>& consent")]
+    templates["message templates<br/>(Thai Flex cards)"]
     log[("delivery log")]
-    track["public tracking page\n+ thin BFF"]
-    webhook["LINE webhook intake\n(follow/unfollow, signature)"]
+    track["public tracking page<br/>+ thin BFF"]
+    webhook["LINE webhook intake<br/>(follow/unfollow, signature)"]
   end
 
   provider["central LINE provider"]
@@ -90,7 +91,7 @@ Start with the long pole, not the easy part.
 | 2 | **Tenant ↔ OA registry** | Which tenant owns which OA; channel tokens; provider routing. Onboarding UI to register/revoke. |
 | 3 | **Event consumer + mock publisher** | Subscriber that dispatches by event type. Build the mock publisher alongside it — it's how everything else gets tested. |
 | 4 | **Message templates** | Per-event Thai copy and LINE Flex cards (arriving, delivered + ePOD image, exception), tracking-link button. |
-| 5 | **Public tracking page + BFF** | Token → map + ETA + status timeline. Full FE against the tracking-read fixture. |
+| 5 | ~~**Public tracking page + BFF**~~ | **SUPERSEDED 2026-07-27** — the page moved into the TMS frontend (`tms-2-web` `/track`, shipped). See [[ADR-124 — Customer Tracking Link (Scoped Public Read over a Frozen Order Set)]] and the ADR-089 amendment of the same date: this service had no FE owner and the TMS already has the map + shell. Consequences here: `app/routers/tracking.py` and its fixture have no consumer left (dead code — delete at leisure, nothing depends on it), and the Flex "ติดตามสถานะ" button in `message_templates._tracking_footer` is **left as-is**. That button already pointed at a page that was never built (`{SERVICE_BASE_URL}/tracking?trip_id=…`, no credential), and it cannot be repaired by changing the URL — see the ADR-089 amendment for why linking a notification to a tracking link is an open design question, not a fix. |
 | 6 | **Delivery log + dashboard** | Every push: sent / failed / retried, per tenant. Ops view. |
 | 7 | **Webhook intake** | follow/unfollow/block, signature verification, normalize inbound. Foundation for any future inbound chatbot. |
 
@@ -117,8 +118,11 @@ The provider app is small today — a good moment to move it, and a poor one to 
 
 When the provider is ready, the TMS work is: (1) emit events to the `outbox` in the originating transactions, (2) stand up the projection evaluator, (3) expose one tracking read endpoint matching the frozen shape. All three are already scoped in [[ADR-089 — Domain Event Backbone and Outbound Notification Boundary]]. The provider swaps its two dev ports (mock publisher → relay, fixture → read endpoint) and ships.
 
+> **Updated 2026-07-27.** Items (2) and (3) are no longer future work. The projection evaluator shipped with the ADR-089 amendment of 2026-06-09 (`eta-worker` + `eta:{group_id}:{wo_id}` cache + `GET /fleet/live`), and the read endpoint is specified by [[ADR-124 — Customer Tracking Link (Scoped Public Read over a Frozen Order Set)]] as `GET /api/tracking?token=…`. Integration day for this service is now smaller still: **the tracking page is no longer yours** (workstream 5 above), so the remaining swap is the mock publisher → relay port plus repointing the Flex tracking button at the TMS `/track` URL.
+
 ## Related
 
+- [[ADR-124 — Customer Tracking Link (Scoped Public Read over a Frozen Order Set)]] — specifies the tracking read endpoint, and moves the public page out of this service
 - [[Event Backbone — Overview]] — where this consumer sits in the full event flow (it is the *external/customer* consumer; the internal one is ADR-091)
 - [[ADR-089 — Domain Event Backbone and Outbound Notification Boundary]] — the contract and transport this consumes
 - [[ADR-087 — TMS Scope and Non-Goals]] — the boundary that puts this in a sibling app

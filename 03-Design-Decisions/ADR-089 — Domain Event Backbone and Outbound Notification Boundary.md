@@ -10,6 +10,8 @@ Triggered by the LINE Official Account capability: the SaaS already brokers a ce
 
 **Amendment 2026-06-09** — piece 3 (projection evaluator) and the control-tower read path are now specified against the `saas-dev` runtime; the recomputed ETA is cached in Redis with a TTL, not written to a durable snapshot table. See [Amendment 2026-06-09](#amendment-2026-06-09--projection-evaluator-live-eta-cache-and-control-tower-read-path) at the foot of this ADR.
 
+**Amendment 2026-06-12** — narrows point #1 ("the core must not know about LINE"): TMS now hosts (a) an in-tenant LINE OA *registration* proxy and (b) an *active* outbound LINE push leg wired into the internal ADR-091 consumer, because the central provider has no UI and cannot subscribe to our backbone (no Kafka yet). The Order/WorkOrder spine still knows nothing about LINE, and TMS still stores zero OA state. See [Amendment 2026-06-12](#amendment-2026-06-12--tms-hosted-oa-registration-and-active-line-push) at the foot.
+
 ## Context
 
 The TMS knows, moment to moment, what is happening on every trip: a Work Order starts, a driver checks in, a stop is delivered with ePOD, a stop fails, an ETA slips past the promised window. That knowledge has commercial value the instant it can leave the system — a consignee notified "driver arriving, ETA 14:00" over LINE is the single most-loved feature in Thai B2B2C logistics.
@@ -144,6 +146,42 @@ Reused on `saas-dev`: Redis + RQ, the outbox table + `enqueue` + relay, the work
 
 The Redis cache read sits outside the strict Controller→Service→Repository rule (a repository is SQLAlchemy-only). It lives in a small store module (`app/transport/eta_cache.py`); the `/fleet/live` service composes the MySQL repository (the WO list) with the cache (the blobs). `job_queue.py` already sets this precedent.
 
+## Amendment 2026-06-12 — TMS-hosted OA registration and active LINE push
+
+The original ADR drew the LINE consumer as an **external** sibling service (the Notification & Tracking handoff) that owns OA config and renders customer cards. Two facts on the ground narrowed that:
+
+1. **The central provider has no UI.** Operators need a way to register and rotate their OA credentials. Building that into the sibling service was net-new surface with no owner; the TMS already has the tenant-scoped admin shell, auth, and permission model.
+2. **The provider cannot subscribe to us.** With no Kafka, its only way to learn an event happened is for us to call it. So the push is *active* (TMS → provider HTTP), not the provider reading a stream.
+
+So the boundary moves, deliberately and minimally:
+
+- **OA registration lives in TMS** as a thin proxy: a `LINE_SETTING` module (`view/create/edit/delete`) and `/api/line-setting/{sync,update,rotate,revoke,list}` endpoints that forward to the provider. **TMS persists nothing** — no model, no migration. The provider remains sole owner of `company_id ↔ OA(s) ↔ channel credentials`. Every call is keyed by the caller's `g.group_id` (taken from auth context, never the request body), so a tenant can only touch its own OAs. Multi-OA per tenant is fully provider-side: TMS sends `group_id`, the provider fans out to that tenant's OA(s).
+- **The outbound LINE leg is an extra channel on the internal ADR-091 consumer**, not the external sibling. A notification type opts in by adding `"line"` to its `channels`; the consumer enqueues `send_line` onto the existing `push` RQ queue (best-effort, identical contract to FCM — a provider outage logs and drops the LINE copy, never failing the durable row). The worker maps recipient `user_id → username` and calls `POST /api/line-oa/notify` with `{company_id: group_id, tms_usernames, payload}`; the provider resolves usernames to LINE user IDs.
+
+**What did *not* change.** Point #1's core invariant holds where it matters: the Order/WorkOrder spine emits *what happened* and knows nothing about LINE. The LINE coupling lives entirely in the notification consumer (an edge consumer of the backbone) and a credential-forwarding proxy — never in the trip spine, and with no channel identifiers stored TMS-side. This amendment trades the "all outbound LINE is external" purity for the operator-facing reality that registration needs a UI and the provider needs to be pushed to. **Kafka remains the eventual replacement** for the synchronous push; when it lands, the consumer's `send_line` enqueue becomes a topic publish and the boundary returns to fully async without touching the producer.
+
+This is an internal-user channel (operators/drivers, the ADR-091 audience). Customer-facing consignee cards — the original sibling-service scope — are unaffected and still belong on that external path.
+
+## Amendment 2026-07-27 — The public tracking page moves into the TMS frontend
+
+The original ADR left the **public tracking page** with the sibling service ([[Notification & Tracking Service — Handoff]] workstream 5), with the TMS owning only "one tracking read endpoint matching the frozen shape." That read endpoint is now specified in full by [[ADR-124 — Customer Tracking Link (Scoped Public Read over a Frozen Order Set)]]. The **page** moves too.
+
+The reasoning is the same one already accepted for OA registration in the 2026-06-12 amendment above, and it did not get weaker on a second application:
+
+1. **The sibling service has no frontend owner.** Workstream 5 was never started. Building it there means standing up a second frontend — in a different stack, in a different repo — to render a map the TMS already renders.
+2. **The TMS already owns every asset the page needs**: `TMSMap`, the design system, the Thai copy layer ([[ADR-114 — Dual-Locale Message Layer (Thai user text, English logs)|ADR-114]]), and now the tracking-link entity and its projection.
+
+So the boundary moves, deliberately and minimally:
+
+- **The public page is a new thin route at `/track` in `tms-2-web`**, reusing only the leaf `TMSMap`. Explicitly **not** `ControlTowerLive.tsx` — that is a fleet-wide dispatcher console with authenticated service calls and driver photos, and reusing it would make every future control-tower feature a customer-disclosure review.
+- **The provider's `/api/tracking` BFF stub loses its consumer.** It existed to back the page that service was going to build; with the page here, nothing calls it. Its wire call (`GET {TMS_TRACKING_URL}?token=…`) does happen to match the TMS endpoint, so it *could* stay as a pass-through — but there is no longer a reason for it to. Dead code on that side, not a dependency on this side.
+- **The frozen read shape is superseded rather than amended.** The fixture is single-trip / single-ETA and cannot express a link spanning several orders across several work orders. Since the only consumers were that fixture and the stub, there is nothing to coordinate — the shape ADR-124 defines simply is the shape now.
+- **The LINE Flex "ติดตามสถานะ" button is left alone, and is a separate open question.** It currently builds `{SERVICE_BASE_URL}/tracking?trip_id=…` — the provider's own host, no credential — so it was already pointing at a page that was never built. It cannot be repaired by changing the URL: a tracking link is minted by an operator over a deliberately chosen (customer + frozen order set), whereas a `wo.started` event carries only a `work_order_id`. There is no token to put in that URL, and minting one automatically would create public URLs as a side effect of a notification, with nobody deciding who may see what — the inverse of ADR-124's premise. **Whether delivery notifications should carry a tracking link, and who authorizes it, is undecided and out of scope here.**
+
+**What did *not* change.** The event-in schema — the contract that actually matters — is untouched. The provider remains sole owner of LINE credentials, recipient linking, consent, and message rendering; the TMS still stores no channel identifiers. The spine still emits *what happened* and knows nothing about who is watching. What moved is a **rendering surface**, for the same reason OA registration moved: the frontend shell lives here.
+
+**What this costs.** The TMS API now carries a public, unauthenticated read surface — a new class of surface for this codebase. ADR-124 §Consequences owns that risk and its mitigations (session-level write guard, three expiry gates, rate limiting, hashed secret, presign-TTL clamp).
+
 ## Related
 
 - [[ADR-087 — TMS Scope and Non-Goals]] — this is the integrate-at-the-edge mechanism it calls for; supplies points #3 (exception view) and #6 (detention lifecycle) as event sources
@@ -152,5 +190,6 @@ The Redis cache read sits outside the strict Controller→Service→Repository r
 - [[ADR-084 — BEWAGON Pre-Work Readiness Checklist and Gate]] — `wo.started` gate
 - [[ADR-045 — Order Scheduling delivery_date on OrderLine, Hours as TIME on Stops]] — promised window (`close_time` / `appointment_at`) that projection events measure against
 - [[ADR-002 — Compute on Read, Cache When Needed]] — caching discipline for the evaluator
+- [[ADR-124 — Customer Tracking Link (Scoped Public Read over a Frozen Order Set)]] — specifies the tracking read endpoint this ADR scoped, and consumes the 2026-06-09 ETA cache; see the 2026-07-27 amendment above
 - [[Model — Order to Work Order Chain]] — the spine events are emitted from
 - [[Stop Evidence]] — ePOD payload referenced by `stop.delivered`

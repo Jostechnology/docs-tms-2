@@ -4,7 +4,7 @@
 
 ## Status
 
-Accepted. **Extends** the per-WorkOrderStop `variable_cost` formula in [[ADR-023 — Cost-Back-to-OrderLine Canonical Formula]] for the `fuel` bucket only. Other buckets (`maintenance`, `tire`) and the WO-level cost composition are unaffected. Builds on [[ADR-016 — Cost Per Km Buckets]] (which keeps `fuel_cpk` as the per-km base rate) and [[ADR-044 — Fuel Rate Resolution]] (which resolves that base rate from lpk × price).
+Accepted. **Extends** the per-WorkOrderStop `variable_cost` formula in [[ADR-023 — Cost-Back-to-OrderLine Canonical Formula]] for the `fuel` bucket only. Other buckets (`maintenance`, `tire`) and the WO-level cost composition are unaffected. Builds on [[ADR-016 — Cost Per Km Buckets]] (which keeps `fuel_cpk` as the per-km base rate) and [[ADR-044 — Fuel Rate Resolution]] (which resolves that base rate — read as `price / kmpl` after [[ADR-109 — Unify Fuel Efficiency Metric on km per Litre]] inverts the consumption unit). The per-leg mass multiplier here is **unchanged** by ADR-109: it multiplies output litres and `mass_efficiency_coef` is already calibrated from a km/L pair, so its form and value are unit-invariant — only the base litres term flips from `lpk × distance` to `distance / kmpl`.
 
 ## Context
 

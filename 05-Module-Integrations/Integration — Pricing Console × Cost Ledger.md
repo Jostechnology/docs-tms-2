@@ -24,6 +24,7 @@ The console reads, never writes. Specifically:
 | [[Cost Per Km]] | Active rate by `(vehicle_or_type, fuel_anchor)` for `variable_cost` | Anything |
 | [[Driver Rate]] | Active rates (`per_trip`, `per_km`, monthly_salary) for `driver_cost` | Anything |
 | [[Monthly Operational Cost]] | Via `/operations/overhead_snapshot` endpoint (window-scoped, computed at request time) | Anything |
+| `t_operation_cost_burden_rule` ([[ADR-123]]) | The active burden rule per vehicle type / tenant default, via `burden_config_service.resolve_burden` (read-through) | Anything — burden rules are managed only under `OPERATION_COST` |
 | `work_order.cost` | Nothing | Critically, nothing — preserves [[ADR-013]] |
 
 The compute endpoint (`POST /pricing/scenarios/compute`) is idempotent and side-effect-free at the database layer. Idempotency is per-request — re-running with the same scenario payload produces the same result unless the underlying CostRules / rates / overhead snapshot has changed between calls (which is expected, not a bug).
@@ -101,6 +102,8 @@ overhead_total =
 
 The endpoint also returns `direct_cost_total_in_window` = Σ `work_order.cost` for WOs with `driving_started_at` in the window (status='done'), so that `burden_uplift = overhead_total / direct_cost_total_in_window` is a single payload field, not computed twice.
 
+**Declared burden methods ([[ADR-123]]).** The above is the `computed` default. When the tenant has configured a declared burden rate, the console resolves burden **per trip's vehicle type** via `burden_config_service.resolve_burden(vehicle_type_id, window)` instead of applying the single `burden_uplift`. The overhead snapshot is still fetched (its pot / idle figures stay useful context and the FE still shows them), but for a declared method it does not drive the applied share — see the totals below. Each trip's vehicle type is already known to the console (from `vehicle_ref`), so no extra input is needed.
+
 ## Formulas
 
 ### Per-trip cost stack
@@ -130,18 +133,36 @@ direct_total     = fixed_cost_share + variable_cost + driver_cost + incidentals
 direct_cost_total     = Σ trips[].cost_stack.direct_total
 
 overhead_block        = /operations/overhead_snapshot?window=<scenario.overhead_window>
-
-applied_overhead_share = direct_cost_total × overhead_block.burden_uplift
-
-burdened_cost_total   = direct_cost_total + applied_overhead_share
 ```
+
+**Method `computed`** (default — unchanged):
+
+```
+applied_overhead_share = direct_cost_total × overhead_block.burden_uplift
+burdened_cost_total    = direct_cost_total + applied_overhead_share
+```
+
+**Declared methods ([[ADR-123]])** — resolved per trip, then summed. The `percent_of_direct` base is the trip's estimated `cost_stack.direct_total` (there is no `wo.cost` at pricing time — the estimate is its analogue), and `flat_per_km` uses the trip's route distance:
+
+```
+per trip, by resolve_burden(trip.vehicle_type_id):
+    percent_of_direct → trip_share = trip.direct_total × rate
+    flat_per_trip     → trip_share = rate
+    flat_per_km       → trip_share = rate × (trip.distance_m / 1000)
+    computed          → trip_share = trip.direct_total × overhead_block.burden_uplift
+
+applied_overhead_share = Σ trip_share
+burdened_cost_total    = direct_cost_total + applied_overhead_share
+```
+
+The scenario payload carries `burden_method` / `burden_source` per trip (and a `burden_methods_by_type` summary) so the operator sees which rate priced each trip. A scenario may legitimately mix methods when it spans vehicle types with different configs.
 
 ### Optional per-trip overhead share (display only)
 
 For operator readability, each trip row in the UI may show:
 
 ```
-trip_overhead_share_display = trip.cost_stack.direct_total × overhead_block.burden_uplift
+trip_overhead_share_display = trip_share   (from the resolved method above; = direct_total × burden_uplift under `computed`)
 trip_burdened_display       = trip.cost_stack.direct_total + trip_overhead_share_display
 ```
 
@@ -197,7 +218,7 @@ Validation errors raise [[Exception Hierarchy|AppException]] subclasses:
 
 **Scenario `overhead_window` is `closed_month` and no month has yet closed** (e.g., first month after tenant onboarding). The snapshot endpoint rejects with `ValidationError`. Compute propagates: scenario_totals.overhead_snapshot is set to an error sentinel and `applied_overhead_share = 0` with a flag. The direct cost remains valid.
 
-**Scenario `overhead_window` is `trailing_3mo` and `direct_cost_total_in_window = 0`** (no WOs run in trailing 3 months). The snapshot endpoint rejects with `ValidationError: "Cannot compute burden multiplier: direct cost in window is zero."` Compute propagates the error and the FE shows the message inline; the operator can switch windows.
+**Scenario `overhead_window` is `trailing_3mo` and `direct_cost_total_in_window = 0`** (no WOs run in trailing 3 months). For the `computed` method the snapshot endpoint rejects with `ValidationError: "Cannot compute burden multiplier: direct cost in window is zero."` Compute propagates the error and the FE shows the message inline; the operator can switch windows. **Under a declared method ([[ADR-123]]) this is not an error** — the burden comes from the configured rate, not the window ratio, so a brand-new tenant with declared rates prices normally. The snapshot is still fetched for context but its zero-direct condition does not block the scenario.
 
 **Overhead in window is 0.** `burden_uplift = 0`, `applied_overhead_share = 0`, `burdened_cost_total = direct_cost_total`. Footer flag "no overhead recorded in window."
 
@@ -226,6 +247,7 @@ Validation errors raise [[Exception Hierarchy|AppException]] subclasses:
 - [[Operation Cost Snapshot]]
 - [[ADR-013 — Driver as Cost Entity, Not Employee]]
 - [[ADR-005 — Finance vs Operations Cost Views]]
+- [[ADR-123 — Configurable Burden Method (Declared Overhead Rate)]] — the per-type declared burden the console resolves alongside the computed multiplier
 - [[ADR-019 — Driver Salary Allocation by Duration Share]]
 - [[ADR-054 — Cost Lookup Cache with 5-Minute Read-Through TTL]]
 - [[Report — WO Burdened P&L]] — uses identical overhead formula

@@ -88,3 +88,4 @@ Separately (same page, unrelated to allocation), the existing monthly **trend** 
 - [[ADR-090 — Typed Tractor Slot]] — why vehicle-less slots never reach this path
 - [[ADR-003 — Month-by-Month Proration]] — overhead proration method
 - [[Monthly Operational Cost]] — the overhead pot being allocated
+- [[ADR-123 — Configurable Burden Method (Declared Overhead Rate)]] — a *declared* per-type rate; distinct from this *derived* per-type km-share, which stays a labelled secondary lens

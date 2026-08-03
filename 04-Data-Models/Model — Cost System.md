@@ -1,4 +1,4 @@
-# Model — Cost System
+ # Model — Cost System
 
 #model #module/cost-ledger #module/work-order #module/order-mgmt #status/active
 
@@ -6,85 +6,55 @@
 
 Read [[Model — Order to Work Order Chain]] first if you haven't — it explains the Order ↔ Work Order spine that the cost numbers ride back along.
 
+> **Amendments since this doc was first written (current state, 2026-06-29).** The two-primitive ledger and the five views below are unchanged in shape, but three later ADRs refine *how* the variable terms compute. Read the relevant view with these in mind:
+> - **[[ADR-099 — Compute-on-Read Cost Per Km; Tire Rate Includes Repair]]** — CPK is **computed on read**, not persisted: the `t_cost_per_km` table and the manual `refresh` endpoint are removed (see View 2). The maintenance rate is **credibility-weighted** toward the VehicleType prior (Bühlmann `Z = n/(n+K)`), which **subsumes the ADR-032 cold-start branch**. The **tire** trip cost is now per-mounted-tire amortization ([[ADR-058 — Per-Mounted-Tire Amortization with Mileage Accrual|ADR-058]]) **plus** a `tire_repair` per-km add-on — the old smoothed `tire` CPK bucket is retired.
+> - **[[ADR-097 — Full-to-Full Fuel Interval for ActualCost]]** — the Actual Cost cron (View 4) now picks a **full-tank-to-full-tank** interval and **sums litres/cost across every refill in the segment**, instead of the two-point time bracket. `FuelLog` gains a `full_tank` flag.
+>
+> Scenarios 5–7 and 11–12 below predate these and illustrate the ledger mechanics, which still hold; only the CPK/ActualCost compute paths moved.
+
 ---
 
 ## Mind Map
 
-```
-                              ┌──────────────────────────────────────────────┐
-                              │              SOURCE FACTS                    │
-                              │   (the only things actually stored)          │
-                              └──────────────────────────────────────────────┘
-                                    │                          │
-                                    ▼                          ▼
-                          ┌──────────────────┐        ┌──────────────────┐
-                          │   Cost Rule      │        │   Cost Event     │
-                          │  ongoing $/period│        │  one-time $ at T │
-                          │  close & replace │        │  append-only     │
-                          │  (never mutate)  │        │  (reversals only)│
-                          └────────┬─────────┘        └────────┬─────────┘
-                                   │                           │
-              ┌────────────────────┼─────────────┬─────────────┼────────────────┐
-              │                    │             │             │                │
-              ▼                    ▼             ▼             ▼                ▼
-    cost_classification:    fixed_time      fixed_time    variable_usage    one_off
-    entity_type:            vehicle         user/facility  vehicle          vehicle (+work_order_id)
-                            driver                                          driver  (+work_order_id)
-                                                                            user/facility (no WO)
-                                                                            vehicle (purchase/disposal)
+```mermaid
+flowchart TD
+    subgraph SRC["SOURCE FACTS — the only things actually stored"]
+        Rule["Cost Rule<br/>ongoing $/period<br/>close & replace, never mutate"]
+        Event["Cost Event<br/>one-time $ at T<br/>append-only (reversals only)"]
+    end
 
-                                   │                           │
-                                   ▼                           ▼
+    Rule --> FT["fixed_time<br/>vehicle · driver · user/facility"]
+    Event --> VU["variable_usage<br/>vehicle"]
+    Event --> OO["one_off<br/>vehicle (±work_order_id) · driver · user/facility"]
 
-                   ┌──────────────────────────────────────────────────────┐
-                   │                  DERIVED VIEWS (compute on read)     │
-                   └──────────────────────────────────────────────────────┘
+    subgraph VIEWS["DERIVED VIEWS — compute on read"]
+        WOcost["(A) Per-WO cost<br/>fixed_share + variable + driver + events"]
+        CPK["(B) Cost Per Km<br/>maintenance + tire_repair buckets (compute-on-read, ADR-099)"]
+        MOC["(C) Monthly Operational Cost<br/>user / facility overhead"]
+        Actual["(D) Actual Cost (cron)<br/>full-to-full fuel override of wo.cost (ADR-097)"]
+        Cash["(E) Cash Flow / Accounting Export<br/>classification-agnostic, by occurred_on / effective_from"]
+    end
 
-       (A) Per-WO cost            (B) Cost Per Km           (C) Monthly Operational Cost
-       ───────────────────        ──────────────────         ─────────────────────────────
-       fixed_cost_share  ←  fixed_time CostRules
-                            (entity_type=vehicle)
-       variable_cost     ←  fuel: LPK × FuelPriceLog × dist  (ADR-044, replaces fuel CPK)
-                            maint_cpk × dist  ←  variable_usage events / km   (B)
-                            tire_cpk  × dist  ←  variable_usage events / km   (B)
-       driver_cost       ←  driver salary CostRule (duration share, ADR-019)
-                            + DriverRate per_trip + per_km × dist
-       events_cost       ←  one_off CostEvents WHERE work_order_id = WO.id
+    FT --> WOcost
+    FT --> MOC
+    VU --> CPK
+    OO --> WOcost
+    OO --> MOC
+    OO --> Cash
+    CPK --> WOcost
+    WOcost --> Actual
 
-                                                              fixed_time CostRules
-                                                              (entity_type=user, facility)
-                                                              + one_off CostEvents
-                                                              (entity_type=user, facility,
-                                                               no work_order_id)
+    subgraph BACK["COST FLOWS BACK TO ORDER — ADR-023"]
+        direction TB
+        WoS["WorkOrderStop.cost = variable(leg) + (fixed + driver + events)/N"]
+        OL2["OrderLocation.cost = Σ WorkOrderStop.cost"]
+        OLine["OrderLine.cost = Σ OrderLocation.cost"]
+        Ord["Order.cost = Σ OrderLine.cost"]
+        WoS --> OL2 --> OLine --> Ord
+    end
 
-       (D) Actual Cost (cron)          (E) Cash Flow / Accounting Export
-       ──────────────────────          ─────────────────────────────────
-       Replaces fuel CPK term          All entries by occurred_on
-       with FuelLog-bracket data;      / effective_from. Classification-
-       overwrites wo.cost              agnostic. Used by finance.
-       per ADR-043
-
-                                   │
-                                   ▼
-                   ┌──────────────────────────────────────────────────────┐
-                   │             COST FLOWS BACK TO ORDER (ADR-023)       │
-                   └──────────────────────────────────────────────────────┘
-
-         WorkOrderStop.cost  =  variable_cost (per leg distance)
-                             +  fixed_share / N
-                             +  driver_share / N
-                             +  events_share / N
-
-         OrderLocation.cost  =  Σ WorkOrderStop.cost (its WoSes)
-         OrderLine.cost      =  Σ OrderLocation.cost
-         Order.cost          =  Σ OrderLine.cost
-
-                                   │
-                                   ▼
-                   ┌──────────────────────────────────────────────────────┐
-                   │   Per-route P&L  =  OrderLine.revenue − OrderLine.cost│
-                   │   VRP-stable: revenue and cost ride independent paths │
-                   └──────────────────────────────────────────────────────┘
+    WOcost --> WoS
+    Ord --> PL["Per-route P&L = OrderLine.revenue − OrderLine.cost<br/>VRP-stable: revenue & cost ride independent paths"]
 ```
 
 ---
@@ -196,6 +166,11 @@ The rules that flow here:
 - Tax / registration / inspection rules — same auto-create path from VehicleDocument.
 - Maintenance contract rule (if the vehicle is on a flat monthly servicing contract).
 
+Two caveats on this term, both load-bearing:
+
+- The sibling-share formula above assumes the day's WO set is known. It is not — the share is evaluated at each WO's own close and never revisited, so on multi-trip days the shares do not sum to `vehicle_daily_fixed`. See the 2026-07-24 amendment on [[ADR-056 — Fixed Cost Amortization Mode per Vehicle Type]]. The distance-share shape shown here is the `dedicated` mode; `working_hours` and `continuous` modes use a duration denominator instead.
+- On days the vehicle runs **no** WO, `vehicle_daily_fixed` is charged to nothing — it is in neither `work_order.cost` nor the [[Monthly Operational Cost]] overhead pot. That remainder is measured as a standalone figure per [[ADR-122 — Fleet Fixed Cost Absorption and the Idle Gap]], never allocated back into this term.
+
 ### Term 2 — `variable_cost`
 
 Per [[ADR-016 — Cost Per Km Buckets]] and [[ADR-044]], variable cost is the sum across buckets multiplied by actual trip distance.
@@ -277,41 +252,55 @@ Variable cost is per leg distance (matches physical fuel/wear consumption). The 
 
 ## View 2 — Cost Per Km (`cost_per_km`)
 
-Smoothed per-km rate per `(vehicle, bucket)`, used as a stable input for `variable_cost` on each WO. **Computed on read** (with weekly/monthly cache refresh) from `variable_usage` Cost Events and odometer history. Not stored as a fact.
+Smoothed per-km rate per `(vehicle, bucket)`, used as a stable input for `variable_cost` on each WO. **Computed on read** from `variable_usage` Cost Events and odometer history, cached 5 minutes per [[ADR-054]]. **Not stored as a fact** — per [[ADR-099]] the old persisted `t_cost_per_km` table and the manual `POST .../cost_per_km/refresh` endpoint are removed; invalidation moved to CostEvent-emit time. The cache key is anchored on the `as_of` date (`cpk:bucket:{vehicle_id}:{bucket}:{as_of}`) because a computed rate is a function of its window — planning anchors at *today*, WO close at *`wo.date`*.
 
 ### Buckets
 
-| Bucket | Sources (`cost_type`s) | Default lookback |
-|---|---|---|
-| `fuel` | (legacy/analytics only — fuel cost is now LPK-based per [[ADR-044]]) | 3 months |
-| `maintenance` | `pm`, `repair`, `parts`, `maintenance` | 6 months |
-| `tire` | `tire_replacement`, `tire_repair`, `tire_retread` | 12 months |
+| Bucket | Sources (`cost_type`s) | Default lookback | Notes |
+|---|---|---|---|
+| `fuel` | — | — | **Retired from compute.** Fuel cost is LPK × FuelPriceLog × distance per [[ADR-044]]; the analytics-only fuel figure is no longer a CPK bucket. |
+| `maintenance` | `pm`, `repair`, `parts`, `maintenance` | 6 months | Credibility-weighted toward the VehicleType prior (see Calculation). |
+| `tire_repair` | `tire_repair` only | 12 months | **Add-on per [[ADR-099]].** `tire_replacement` / `tire_retread` are **excluded** — their capital cost is already carried by per-mounted-tire amortization ([[ADR-058]]). Not credibility-shrunk. |
 
-Different windows reflect different volatility — fuel was historically 3-month, tire is 12-month because tire events are sparse but stable per-tire economics ([[ADR-016]], [[ADR-037]]).
+The old smoothed `tire` bucket (which absorbed all tire events) is retired. Trip-level tire cost is now **amortization ([[ADR-058]]) + `tire_repair` add-on ([[ADR-099]])** — see Tire cost below. Different windows reflect different volatility — maintenance 6-month, tire repairs 12-month because they are spiky but sparse ([[ADR-016]], [[ADR-037]]).
 
 ### Calculation
 
 ```
-events_in_window = CostEvents
-                   WHERE entity_type = vehicle
-                     AND entity_id = vehicle_id
-                     AND cost_classification = variable_usage
-                     AND cost_type ∈ bucket's types
-                     AND occurred_on ∈ [as_of - lookback, as_of]
-
-km_in_window = Σ Work Order distance for this vehicle in same window
-
-IF events_in_window non-empty AND km_in_window > 0:
-    cpk(vehicle, bucket) = Σ events.amount / km_in_window
-ELSE:
-    cpk(vehicle, bucket) = vehicle.vehicle_type.default_<bucket>_per_km   ← ADR-032 cold-start
+raw_cpk(vehicle, bucket, as_of) =
+    Σ CostEvent.amount
+       WHERE entity_type = vehicle AND entity_id = vehicle_id
+         AND cost_classification = variable_usage
+         AND cost_type ∈ bucket's types
+         AND occurred_on ∈ [as_of - lookback, as_of]
+    /
+    Σ Work Order distance for this vehicle in same window     (km_in_window)
 ```
+
+**Maintenance is credibility-weighted toward the type prior** ([[ADR-099]] §1a, Bühlmann form) — a near-zero raw rate almost always means *too few events to trust*, not *free to maintain*:
+
+```
+maintenance_cpk = Z · raw_cpk + (1 − Z) · vehicle_type.default_maintenance_per_km
+Z = n / (n + K)      n = maintenance-event count in window
+                     K = operator-configured prior strength (tenant setting; default 4)
+km_in_window = 0  ⇒  Z = 0  (pure type default; raw rate only evaluated when km > 0)
+```
+
+`tire_repair_cpk` is **not** shrunk — there is no `default_tire_repair_per_km` prior, and a genuinely repair-free vehicle correctly contributes 0 (amortization already carries the tire's capital cost).
+
+### Tire cost = amortization + repair add-on (ADR-099)
+
+```
+tire_cost(vehicle, on_date, distance) =
+      Σ mounted tires: (current_cycle_cost ÷ current_cycle_max_mileage) × distance   ← ADR-058 amortization
+    + tire_repair_cpk(vehicle, on_date) × distance                                   ← ADR-099 add-on
+```
+
+Amortization **floors to `default_tire_per_km`** when a mounted tire computes a near-0 cpk (degenerate cycle record), so a bad tire record can't silently zero out tire cost.
 
 ### Cold-start
 
-A brand-new vehicle has empty lookback. Falls back per [[ADR-032]] to **per-bucket defaults on [[Vehicle Type]]**: `default_maintenance_per_km`, `default_tire_per_km`. (For fuel, ADR-044 dropped `default_fuel_per_km` and replaced it with `default_fuel_lpk` + `default_fuel_type_id`, resolved against `FuelPriceLog`.)
-
-Cold-start mode is **per bucket** — a new vehicle may have stable maintenance after 1 month but no tire event yet, in which case `maintenance` reads computed and `tire` still reads default.
+There is **no separate cold-start branch** any more — [[ADR-099]] credibility weighting subsumes it: `n = 0` (no events) gives `Z = 0` → pure `vehicle_type.default_maintenance_per_km`, the same number the old [[ADR-032]] cold-start produced; few events → prior-dominated; many events → the computed rate is trusted. (For fuel, ADR-044 dropped `default_fuel_per_km` in favour of `default_fuel_lpk` + `default_fuel_type_id` resolved against `FuelPriceLog`.)
 
 ### What is NOT in CPK
 
@@ -346,23 +335,31 @@ The two views (per-WO + Monthly Operational) are deliberately disjoint. Vehicle 
 
 ## View 4 — Actual Cost (fuel-derived per-WO override)
 
-Per [[ADR-043]], when [[Fuel Log]] data brackets a closed WO cleanly (refill before driving with odometer captured, refill after work-ended with odometer captured), a daily cron generates an [[Actual Cost]] row that **overwrites** `wo.cost`.
+Per [[ADR-043]] as amended by [[ADR-097]], when [[Fuel Log]] data brackets a closed WO cleanly, a daily cron generates an [[Actual Cost]] row that **overwrites** `wo.cost`. The bracket is now **full-tank-to-full-tank**, and litres/cost are **summed across every refill in the interval** — not read off the single boundary refill:
 
 ```
-fuel_efficiency_kmpl = (F2.odometer - F1.odometer) / F2.liters
-avg_price_per_liter  = F2.amount_thb / F2.liters
-estimated_liters     = WO.distance / fuel_efficiency_kmpl
-actual_fuel_cost     = estimated_liters × avg_price_per_liter
+F1 = latest  full_tank=true FuelLog with odometer, refilled_at ≤ wo.driving_started_at
+F2 = earliest full_tank=true FuelLog with odometer, refilled_at ≥ wo.work_ended_at
+     (a WO with no full-tank refill on a side is skipped this pass — re-evaluated next pass)
+
+interval = (F1, F2]                       all active FuelLogs after F1 up to & including F2
+                                          (intermediates need not be full-tank or carry odometer)
+litres_consumed     = Σ liters over interval
+interval_cost       = Σ amount_thb over interval
+avg_price_per_liter = interval_cost / litres_consumed
+fuel_efficiency_kmpl = (F2.odometer − F1.odometer) / litres_consumed
+estimated_liters    = WO.distance / fuel_efficiency_kmpl
+actual_fuel_cost    = estimated_liters × avg_price_per_liter
 
 wo.cost ← actual_fuel_cost
-        + cpk_maintenance × wo.distance
-        + cpk_tire × wo.distance
+        + cpk_maintenance × wo.distance     (ADR-099 credibility-weighted)
+        + tire_cost                         (ADR-058 amortization + ADR-099 repair add-on)
         + fixed_cost_share
         + driver_cost
         + events_cost
 ```
 
-Tire and maintenance still come from CPK; only fuel is replaced. Sub-contract WOs are excluded. ActualCost rows are versioned (`active` / `superseded`); re-running the cron creates a new row and supersedes the old. Manual override available when bracket FuelLogs don't exist (cash refills, lost receipts).
+Only the WO whose odometer span falls **entirely inside** the interval is costed. Tire and maintenance still come from the (now compute-on-read) rates; only fuel is replaced. Sub-contract WOs are excluded. ActualCost rows are versioned (`active` / `superseded`); re-running the cron creates a new row and supersedes the old. Manual override available when bracket FuelLogs don't exist (cash refills, lost receipts).
 
 ---
 

@@ -18,79 +18,38 @@ Costs flow back from the WorkOrder layer to the OrderLine layer through this joi
 
 ## Diagram
 
-```
-                            ┌──────────────┐
-                            │  Customer    │  *NEW concept doc*
-                            │  ─default_invoice_policy
-                            └──────┬───────┘
-                                   │ owns
-            ┌──────────────────────┼──────────────────────┐
-            ▼                      ▼                      ▼
-      ┌──────────┐          ┌──────────────┐      ┌─────────────────┐
-      │ Service  │          │  Quotation   │      │ CustomerLocation│
-      │ *per-cust│          │              │      │  (master)       │
-      └────┬─────┘          └──────┬───────┘      └────────┬────────┘
-           │ contains N            │ contains N             │
-           ▼                       ▼                        │
-      ┌──────────────┐    ┌────────────────────┐            │
-      │ ServiceStop  │◄───┤ QuotationService   │            │
-      │ ref Customer │    │ PK = (quotation,   │            │
-      │  Location ───┼────►       service,     │            │
-      └──────────────┘    │       vehicle_type)│            │
-                          │ owns PriceRule     │            │
-                          │ owns AllocationRule│            │
-                          └─────────┬──────────┘            │
-                                    │                       │
-                  operator picks N ─┘                       │
-                                    │                       │
-                                    ▼                       │
-                          ┌────────────────────┐            │
-                          │      Order         │            │
-                          │  +revenue          │            │
-                          │  +billable_revenue │            │
-                          │  +completed_at NEW │            │
-                          │  +cost (derived)   │            │
-                          │  status: pending → │            │
-                          │  in_progress →     │            │
-                          │  completed/cancelled│           │
-                          └────────┬───────────┘            │
-                                   │ contains N             │
-                                   ▼                        │
-                          ┌────────────────────┐            │
-                          │     OrderLine      │            │
-                          │  ├ PriceRule snap  │            │
-                          │  ├ AllocRule snap  │            │
-                          │  ├ revenue         │            │
-                          │  ├ cost (derived)  │            │
-                          │  ├ status (mirror) │            │
-                          │  └ ref QS+Service  │            │
-                          └────────┬───────────┘            │
-                                   │ contains N             │
-                                   ▼                        │
-                          ┌────────────────────┐ snapshot   │
-                          │   OrderLocation    │◄───────────┘
-                          │  +cost (derived)   │
-                          │  status flow       │
-                          └────────┬───────────┘
-                                   │  joined by
-                                   ▼  (the movable join — VRP shuffles freely)
-                          ┌────────────────────┐
-                          │  WorkOrderStop     │
-                          │  +cost (derived)   │
-                          │  leg odometer      │
-                          │  evidence          │
-                          └────────┬───────────┘
-                                   │  N belongs to 1
-                                   ▼
-                          ┌────────────────────┐
-                          │    WorkOrder       │
-                          │  cost = fixed_share│
-                          │       + variable   │
-                          │       + driver     │
-                          │       + events     │
-                          │  4 timestamps      │
-                          │  vehicle, drivers  │
-                          └────────────────────┘
+```mermaid
+flowchart TD
+    subgraph ORDER["Order layer — stable, customer-facing, owns revenue (never moves)"]
+        Customer["Customer<br/>default_invoice_policy"]
+        Service["Service<br/>(per-customer)"]
+        Quotation["Quotation"]
+        CustLoc["CustomerLocation<br/>(master)"]
+        ServiceStop["ServiceStop<br/>refs CustomerLocation"]
+        QS["QuotationService<br/>PK = (quotation, service, vehicle_type)<br/>owns PriceRule + AllocationRule"]
+        Order["Order<br/>+revenue +billable_revenue +completed_at +cost(derived)<br/>status: pending → in_progress → completed | cancelled"]
+        OrderLine["OrderLine<br/>PriceRule snap · AllocRule snap<br/>revenue · cost(derived) · status mirror · refs QS+Service"]
+        OrderLoc["OrderLocation<br/>snapshot of CustomerLocation<br/>+cost(derived) · status flow"]
+    end
+
+    subgraph EXEC["Execution layer — volatile, VRP-managed, owns cost"]
+        WOStop["WorkOrderStop<br/>the movable join — VRP shuffles freely<br/>+cost(derived) · leg odometer · evidence"]
+        WO["WorkOrder<br/>cost = fixed_share + variable + driver + events<br/>4 timestamps · vehicle · drivers"]
+    end
+
+    Customer -->|owns| Service
+    Customer -->|owns| Quotation
+    Customer -->|owns| CustLoc
+    Service -->|contains N| ServiceStop
+    Quotation -->|contains N| QS
+    ServiceStop -.refs.-> CustLoc
+    QS -.refs.-> ServiceStop
+    QS -->|operator picks N| Order
+    Order -->|contains N| OrderLine
+    OrderLine -->|contains N| OrderLoc
+    CustLoc -.snapshot.-> OrderLoc
+    OrderLoc ==>|joined by the movable join| WOStop
+    WOStop -->|N belongs to 1| WO
 ```
 
 ## Layer Walkthrough
@@ -99,7 +58,7 @@ Costs flow back from the WorkOrder layer to the OrderLine layer through this joi
 
 | Concept | Purpose |
 |---|---|
-| [[Customer]] | Owning party. Holds default invoice policy. *(New concept doc.)* |
+| [[Customer]] | Owning party. Holds default invoice policy. |
 | [[Customer Location]] | Physical sites the fleet operates to/from for this customer. Mutable master. |
 | [[Service]] | The customer's named route — sequence of pickups and drops. **Per-customer**, not global. |
 | [[Service Stop]] | Template stops within a Service. Reference CustomerLocation master. |
@@ -130,11 +89,11 @@ Costs flow back from the WorkOrder layer to the OrderLine layer through this joi
 | [[Work Order Driver]] | Junction with role (main / helper). |
 | [[Route]] | Per-WO geometry only — polyline, planned distance. |
 
-## Entity Field Deltas (target state)
+## Entity Field Deltas (now shipped)
 
-These are the changes required from the current state of each concept doc. New ADRs will lock them in; concept docs will be edited to match.
+> **Status (2026-06-29):** every delta below is shipped and locked by ADRs 020–025 (all `#status/active`); the [[Customer]] concept doc now exists. The "NEW / CHANGED" status columns are kept as the historical change set this model introduced — read them as "what this model changed," not "what's pending."
 
-### Customer **(new concept doc to create)**
+### Customer **(concept doc: [[Customer]])**
 
 | Field | Notes |
 |---|---|
@@ -280,16 +239,16 @@ Reverse direction (cost): **derived on read** from current data. WorkOrderStop c
 
 ## Decisions Captured Here
 
-The following ADRs are planned to lock in this model:
+These ADRs locked in this model — all `#status/active`:
 
 | ADR | Decision |
 |---|---|
-| ADR-020 | Service is per-customer |
-| ADR-021 | QuotationService keyed by vehicle_type |
-| ADR-022 | PriceRule per_km uses quoted_distance_km; cost_plus dropped |
-| ADR-023 | Cost-back-to-OrderLine canonical formula |
-| ADR-024 | Quotation amendment after `in_progress` (append-only OrderLine/OrderLocation post-WO-Stop creation) |
-| ADR-025 | DriverRate route_id → service_id rename |
+| [[ADR-020 — Service Is Per-Customer]] | Service is per-customer |
+| [[ADR-021 — QuotationService Keyed by Vehicle Type]] | QuotationService keyed by vehicle_type |
+| [[ADR-022 — PriceRule per_km Uses Quoted Distance, cost_plus Dropped]] | PriceRule per_km uses quoted_distance_km; cost_plus dropped |
+| [[ADR-023 — Cost-Back-to-OrderLine Canonical Formula]] | Cost-back-to-OrderLine canonical formula |
+| [[ADR-024 — Quotation Amendment After In-Progress]] | Quotation amendment after `in_progress` (append-only OrderLine/OrderLocation post-WO-Stop creation) |
+| [[ADR-025 — DriverRate route_id Renamed to service_id]] | DriverRate route_id → service_id rename |
 
 Existing ADRs that this model depends on:
 

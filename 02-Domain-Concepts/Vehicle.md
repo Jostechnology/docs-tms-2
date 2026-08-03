@@ -26,7 +26,7 @@ This model is locked by [[ADR-029 — Vehicle Pool Unified for In-House and Sub-
 | `max_payload_kg` | decimal? | Per-vehicle override of [[Vehicle Type]]`.max_payload_kg`. NULL = inherit from type. Use for modified trucks (extended bed, lifted suspension, custom rebuild). |
 | `max_volume_m3` | decimal? | Per-vehicle override of [[Vehicle Type]]`.max_volume_m3`. Same NULL = inherit semantics. |
 | `fuel_type_id` | int? | Per-vehicle override of [[Vehicle Type]]`.default_fuel_type_id`. NULL = inherit from type. Use when one vehicle in the fleet runs on a different fuel grade (e.g. one truck on B7 while the rest run regular diesel). See [[ADR-044]]. |
-| `fuel_lpk` | decimal? | Per-vehicle override of [[Vehicle Type]]`.default_fuel_lpk`. Litres per km. NULL = inherit from type. Use when measured consumption diverges materially from the class baseline (modified powertrain, calibrated route data). |
+| `fuel_kmpl` | decimal? | Per-vehicle override of [[Vehicle Type]]`.default_fuel_kmpl`. **km per litre.** NULL = inherit from type. Use when measured economy diverges materially from the class baseline (modified powertrain, calibrated route data). Renamed + inverted from `fuel_lpk` (litres/km) per [[ADR-109]]. |
 | `brand` | string? | Manufacturer (e.g. Hino, Volvo, Isuzu). Identification only — does not affect cost, VRP, or licence logic. Null for sub-contracted slots. |
 | `model` | string? | Manufacturer model designation (e.g. 700, FH16, FTR). Identification only. Null for sub-contracted slots. |
 | `chassis_number` | string? | VIN / chassis serial from registration. Unique when set. Null for sub-contracted slots. |
@@ -118,11 +118,11 @@ Tire positions live in a flat `1..MAX_TIRE_POSITIONS` (default 40) integer space
 
 ## Fuel Override
 
-`fuel_type_id` and `fuel_lpk` follow the same nullable-override pattern. Resolution at WO cost-compute time:
+`fuel_type_id` and `fuel_kmpl` follow the same nullable-override pattern. Resolution at WO cost-compute time (litres = `wo.distance / resolved_kmpl`, per [[ADR-109]]):
 
 ```
 resolved_fuel_type = vehicle.fuel_type_id ?? vehicle_type.default_fuel_type_id
-resolved_lpk       = vehicle.fuel_lpk     ?? vehicle_type.default_fuel_lpk
+resolved_kmpl      = vehicle.fuel_kmpl    ?? vehicle_type.default_fuel_kmpl
 ```
 
 Use overrides when a single asset deviates from the class baseline — different fuel grade (one truck on B7 while the rest run regular diesel), or measured consumption that diverges materially from the type default (modified powertrain, calibrated long-haul route average). Standard fleet vehicles leave both NULL and inherit. See [[ADR-044]].

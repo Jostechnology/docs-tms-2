@@ -6,6 +6,8 @@
 
 Active. New module. Defines the architectural shape of [[Pricing Console — Overview|Pricing Console]] — a stateless, planner-cockpit-shaped tool for cost-based pricing decisions that reads overhead at compute time and never writes per-Work-Order cost.
 
+> **Amended by [[ADR-095 — Pricing Console Scenario Drafts, Direct Spot-Order Commit, and Optional Work-Order Chaining]] (2026-06-15).** Two V1 decisions below are reversed: (1) "Ephemeral by default… the only persistence path is via Quotation" — scenarios now persist in a dedicated `m_pricing_scenario_draft` table; the Quotation save path is removed. (2) Alternative B's rejection of a scenario table no longer holds, because its rationale ("Quotation already provides save semantics") collapsed once the Quotation save path was removed. The cost-integrity invariants (ADR-013/005/006/019) are untouched. ADR-095 also adds a direct spot-Order commit and optional Work-Order chaining — see that ADR.
+
 ## Context
 
 The system has two related-but-unsolved gaps in pricing support.

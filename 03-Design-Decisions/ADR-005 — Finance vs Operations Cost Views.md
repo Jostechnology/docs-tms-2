@@ -44,6 +44,8 @@ Sum of delivery allocations: 241,000
 Idle/unallocated cost:       44,000 (15.4% — fleet utilization signal)
 ```
 
+This section named the measure but never defined it — which entity types feed it, which vehicles count, how the allocated side is summed, or where it surfaces. It went unimplemented for that reason. [[ADR-122 — Fleet Fixed Cost Absorption and the Idle Gap]] supplies the definition and the surface; the framing here (gap is a signal, never allocated back to trips) is unchanged.
+
 ### Management Dashboard (Optional Hybrid)
 
 For trend dashboards where spikes create noise, show:
@@ -61,3 +63,4 @@ Never replace the actual number — only supplement it.
 - **Tradeoff:** Two cost numbers for the "same thing" — requires clear labeling in UI
 - **Tradeoff:** Users need to understand which view to use when — documentation/training needed
 - [[ADR-106 — Per-Vehicle Overhead Allocation via km-Share]] — amends this: permits report-side km-share overhead allocation per vehicle/type (never persisted)
+- [[ADR-122 — Fleet Fixed Cost Absorption and the Idle Gap]] — implements "The Gap Is Information" above; does not amend this ADR

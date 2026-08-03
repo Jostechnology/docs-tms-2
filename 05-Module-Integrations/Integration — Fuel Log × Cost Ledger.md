@@ -36,6 +36,32 @@ A given fuel purchase fills the tank — not a single trip. Tying a 2,000-baht r
 
 Instead, fuel events accumulate at the vehicle level. The vehicle's variable cost rate ([[Cost Per Km]]) smooths fuel and maintenance into a per-km figure that gets applied to each WO's actual distance. See [[ADR-005 — Finance vs Operations Cost Views]].
 
+## Two Questions, Two Sources
+
+"How many litres" has two answers depending on **what you attribute to**. Picking the wrong source is the bug to avoid.
+
+| The question is about… | Source | Why |
+|---|---|---|
+| A **unit of work** — a [[Work Order]], [[Order Line]], customer, per-trip P&L | **Derived**: `rate × that unit's distance`. For a WO this is `ActualCost.estimated_liters` (= `wo.distance / fuel_efficiency_kmpl`, the brim-to-brim rate per [[ADR-097 — Full-to-Full Fuel Interval for ActualCost]]). | A refill fills the tank for *many* trips — it cannot be pinned to one. Per-work litres are unmeasurable, so they are derived from a rate, never summed from logs. |
+| A **vehicle or fleet over a date window** — "how much fuel did truck V take on from X to Y" | **Fuel logs directly**: `Σ FuelLog.liters WHERE vehicle = V AND refilled_at ∈ [X, Y]`. | The vehicle genuinely bought that fuel — it is a measured fact. Do not synthesise it from a rate. |
+
+The rule is **not** "never read litres from fuel logs." It is:
+
+- **Never** source a *per-work-unit* litre from fuel logs — derive it from the rate.
+- **Always** source a *vehicle/period* litre from fuel logs — it is the measured truth.
+
+### Purchased vs burned
+
+A vehicle-window sum is **fuel purchased** in the window, which equals **fuel burned** only when the tank level is identical at X and Y. Over an arbitrary window the endpoints don't align to full tanks, so there is a bounded tank-level error that washes out across many refills. This is acceptable for spend / procurement / CO₂ / [[Cost Per Km]] reporting — all of which legitimately use purchased litres. Label such figures **"purchased"**, not "used", so they are never confused with a WO's derived `estimated_liters`.
+
+If a report genuinely needs *burned-doing-work* in a window, sum `ActualCost.estimated_liters` over the WOs that ran in `[X, Y]` (rate-derived, per-WO, then aggregated) — a narrower number that excludes deadhead and pre-ActualCost trips.
+
+Reports that correctly read fuel logs directly (vehicle/fleet scope): `vehicle_fuel_consumption`, `carbon_footprint`, and the [[Cost Per Km]] refresh denominator.
+
+### [[Actual Cost Fuel Entry]] is not in this ledger
+
+[[ADR-118 — ActualCost Creation Methods and Re-Derivation]] adds `t_actual_cost_fuel_entry` — operator-typed refills attached to one [[Actual Cost]] snapshot. They look like Fuel Logs and are not: **no [[Cost Event]] is emitted, nothing reaches the vehicle cost pool or any [[Cost Per Km]] bucket, and no fuel report may read them.** They are often reconstructions or duplicates of already-logged receipts, so admitting them would double-count vehicle fuel spend. Every rule on this page — purchased-vs-burned, the two-questions-two-sources table, the CPK denominator — concerns [[Fuel Log]] rows exclusively.
+
 ## Edits and Reversals
 
 Per [[ADR-017 — Append-Only CostEvents]], Cost Events are append-only. Editing or deleting a Fuel Log produces reversing/correcting events:

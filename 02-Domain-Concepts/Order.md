@@ -28,6 +28,7 @@ Execution is handled by [[Work Order]]s via [[Work Order Stop]]s. The Order laye
 | `created_at` | datetime | |
 | `completed_at` | datetime | Set when `status` transitions to `completed`. Used by invoice query. |
 | `cancelled_at` | datetime | Set when `status` transitions to `cancelled`. |
+| `product_mode` | enum | `sourced` (default) / `record_only`. Controls how product-line COGS is sourced. `sourced` = the [[ADR-075]] spot-sourcing flow (spot allocations at supplier sites, COGS at procurement-stop completion — spot-only per [[ADR-115 — Spot-Only Product Sourcing (Retire Stocked Inventory)|ADR-115]]). `record_only` = COGS entered raw on the line, emitted at confirm, no sourcing/vendor. Editable only while pending; frozen at confirm. Added by [[ADR-092]]. |
 
 ## Status Flow
 
@@ -137,4 +138,5 @@ Invoice = `Σ Order.billable_revenue WHERE customer=X AND completed_at IN period
 - [[ADR-024 — Quotation Amendment After In-Progress]]
 - [[ADR-048 — Order Can Stand Alone, Quotation Optional]]
 - [[ADR-049 — Product Sales Extension (Model B)]]
+- [[ADR-092 — Record-Only Product Mode (Order-Level COGS Without Sourcing)]] — `product_mode` selector
 - [[Order Product Line]] — goods sold on this order (Model B)

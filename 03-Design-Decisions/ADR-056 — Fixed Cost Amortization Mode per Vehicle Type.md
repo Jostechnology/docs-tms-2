@@ -88,6 +88,47 @@ The two paths use the same denominator semantics in `working_hours` and `continu
 - **Tradeoff:** The Dedicated planning path needs all draft trips for the same `(vehicle, date)` passed in. That's a small but real signature change to `trip_cost_service.estimate_trip_cost` and to the planning service helper.
 - **Tradeoff:** Planning estimate in Dedicated mode shifts as the planner adds same-vehicle-same-date trips. This is the intended UX, but worth surfacing in the cost-pill tooltip ("share of N trips today") so the number isn't surprising.
 
+## Amendment — 2026-07-24 — Sibling-set staleness in the Dedicated actuals branch
+
+#status/proposed
+
+The Dedicated actuals formula above is correct as written. Its **evaluation timing** is not, and the day's shares do not sum to `daily_fixed`.
+
+`wo_cost_service._compute_fixed_share` resolves siblings via `get_completed_wos_for_vehicle_on_date`, which filters to `COMPLETED` / `CLOSED_PARTIAL`. But `finalize_wo_cost` persists at each WO's *own* close, and no later close revisits a sibling that already closed. The sibling set is therefore evaluated once, against whatever had closed at that instant.
+
+One vehicle, two trips on the same date, `daily_fixed = 1,000`, 100 km each:
+
+| Event | Sibling set seen | Charged |
+|---|---|---|
+| WO A closes first | empty — B is still in progress | **1,000** (full day) |
+| WO B closes later | `[A]` — now COMPLETED | 1,000 × 100/200 = **500** |
+| | | **1,500 against 1,000 incurred** |
+
+Sequential closes mean the first WO of any multi-trip day always takes 100%. The error is one-directional: the day is **over**-charged, never under-charged.
+
+Two further asymmetries in the same branch:
+
+- Sibling distance reads `total_distance_actual_km or 0`, while this WO's distance goes through `_resolve_wo_distance` (actual → planned route → 0). A sibling without actual km yet contributes 0 to the denominator, handing this WO ~100% of the day.
+- The `working_hours` and `continuous` branches are uncapped by design (this ADR specifies duration-only, no sibling awareness). A 20-hour WO therefore takes 20/28800 × 86400 = **2.5×** the vehicle's daily fixed cost. That is the documented consequence of a duration denominator, not a defect — recorded here so it is not "fixed" by accident.
+
+### Blast radius
+
+- `Σ wo.cost` is inflated on multi-trip days, which **deflates** `burden_uplift` (`overhead / direct`). The burden multiplier reads low exactly on the busiest periods.
+- `resolve_wo_component_splits` recomputes the CPK model at read time, when all siblings *are* closed, so it returns the **correct** share while the persisted `wo.cost` holds the inflated one. `Σ components ≠ direct_cost` on the same report row, and nothing currently flags it.
+- `ActualCost.fixed_cost_share` is taken from `compute_wo_cost` at derivation time (`actual_cost_service`), so ACTIVE snapshots have **frozen** whichever value was current then. Fixing the compute path does not retroactively correct existing rows; only re-derivation per [[ADR-118 — ActualCost Creation Methods and Re-Derivation]] does.
+- [[ADR-122 — Fleet Fixed Cost Absorption and the Idle Gap]] measures absorbed fixed cost. Until this is fixed, absorbed is overstated and reported idle reads artificially low. This amendment is a prerequisite for that ADR.
+
+### Correction
+
+Keep committed siblings. This ADR's intent — actuals count trips that actually happened, planning counts drafts — is sound and is retained. The fix is to **re-evaluate the day, not to widen the set**:
+
+1. When a WO closes or is cancelled, re-finalize the fixed share of every same-date, same-vehicle sibling, so the day rebalances as its composition changes.
+2. Use `_resolve_wo_distance` for sibling distance, matching how this WO's own distance is resolved.
+
+**Residual, accepted:** a sibling whose `wo.cost` is owned by an ACTIVE ActualCost must not be rewritten ([[ADR-043]] gives that row ownership). On such days the rebalance is partial. Emit a note rather than silently half-correcting; the reconciliation guard in [[ADR-122]] surfaces the residual drift.
+
+Widening the sibling set to all non-cancelled WOs was considered as a cheaper alternative — it removes the ordering dependency without any re-finalize pass, and matches what the planning path already does. Rejected: it charges fixed cost to trips that may never run, and it contradicts this ADR's committed-vs-drafted distinction, which exists for a reason.
+
 ## Related
 
 - [[ADR-004 — Vehicle Purchase Depreciation Spread]] — what feeds `daily_fixed`
@@ -97,4 +138,6 @@ The two paths use the same denominator semantics in `working_hours` and `continu
 - [[ADR-030 — Tractor and Trailer as WorkOrderVehicle Junction]] — tractor's mode wins on multi-asset WOs
 - [[ADR-054 — Cost Lookup Cache with 5-Minute Read-Through TTL]] — mode rides on the cached VehicleType dict, no new cache scope
 - [[ADR-055 — Vehicle-Type-Only Planning Draft Assignment]] — the in-house range preview applies this mode per candidate vehicle
+- [[ADR-118 — ActualCost Creation Methods and Re-Derivation]] — why frozen ActualCost snapshots need re-derivation, not just a compute-path fix
+- [[ADR-122 — Fleet Fixed Cost Absorption and the Idle Gap]] — depends on the amendment above; measures how much `fixed_cost_share` the fleet actually absorbs
 - [[Vehicle Type]] · [[Vehicle]] · [[Cost Rule]] · [[Work Order]]

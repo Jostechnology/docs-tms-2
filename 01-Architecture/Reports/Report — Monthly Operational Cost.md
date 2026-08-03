@@ -56,7 +56,7 @@ For `period_type=year`, the same formula runs 12 times and per-month totals are 
 
 **CostRule with `frequency=once`** (if such a value exists). Treated as inactive for this report — one-off costs should be CostEvents instead. Excluded.
 
-**`entity_type_filter` outside {user, facility}.** Rejected with `ValidationError` — the report is overhead-only.
+**`entity_type_filter` outside {user, facility}.** Rejected with `ValidationError` — the report is overhead-only. In particular `entity_type=vehicle` is **not** accepted here: vehicle fixed cost belongs to the per-WO view, and its unabsorbed remainder is a separate measure per [[ADR-122 — Fleet Fixed Cost Absorption and the Idle Gap]]. That measure is page-side (`GET /api/operations/overhead_snapshot` and the Operation Cost view), not part of this report's output. Exporting it as a report variant is a possible follow-up; it would need its own definition code and `params_schema_json`, not a widened filter here.
 
 ## Output Schema
 
@@ -124,3 +124,4 @@ Currency columns formatted with thousand separators, two decimals.
 - [[ADR-070 — Operation Cost Two-Table Model]] (superseded — kept for context)
 - [[Integration — User × Cost Ledger]]
 - [[Report — WO Burdened P&L]] — uses this report's output as the burden numerator
+- [[ADR-122 — Fleet Fixed Cost Absorption and the Idle Gap]] — the companion vehicle-side measure, deliberately outside this report's scope

@@ -32,7 +32,8 @@ Steps:
   1. Sum CostEvent.amount for this vehicle within the lookback window
      where cost_classification = variable_usage AND cost_type in bucket's types
   2. Sum km driven by this vehicle in the same window
-     (from odometer readings on completed Work Orders)
+     (Σ WorkOrder.total_distance_actual_km over COMPLETED / CLOSED_PARTIAL WOs
+      — NOT the ADR-079 odometer ledger. See the note below.)
   3. cost_per_km(vehicle, bucket) = total_cost / total_km
 
 Example (vehicle V1, last 6 months):
@@ -42,6 +43,33 @@ Example (vehicle V1, last 6 months):
 Variable cost rate fed to WO cost: 9.43 baht/km (maintenance + tire).
 Fuel cost on a WO is computed separately as LPK × price_per_litre × distance per [[ADR-044]] and is not stored in `t_cost_per_km`.
 ```
+
+> **Two notes — 2026-07-29.**
+>
+> **This doc is stale on storage.** [[ADR-099 — Compute-on-Read Cost Per Km; Tire Rate Includes Repair]] dropped `t_cost_per_km` and the manual `refresh` button; CPK is computed on read and cached in `cost_cache`, credibility-weighted against the VehicleType prior. Read ADR-099 for the live model; the formulas above are still the right shape, the persistence and the refresh trigger are not. (Fuel efficiency is also km/L now, not LPK — [[ADR-109 — Unify Fuel Efficiency Metric on km per Litre]].)
+>
+> **Step 2's km base is the *billable* kilometre, and that is deliberate.** `WorkOrder.total_distance_actual_km` is `odometer_end − odometer_start`, where `odometer_end` is a free operator input at WO close — nothing pins it to the last customer stop, and how much empty running sits inside it varies per trip with where the driver decided the trip ended. (That discretion is the same reason a [[Yard]] is never a [[Work Order Stop]]; see [[ADR-112 — Direct Trip Orders and the One-Line Trip Presentation Contract]] §6.) So the rate above is a **cost-recovery rate**: all spend, including empty running, divided by the kilometres actually billed. Deadhead is absorbed by division, not by being counted.
+>
+> [[ADR-126 — Two Cost-Per-Km Bases: Recovery Rate and True Unit Cost]] names this rate **`cpk_recovery`**, leaves it exactly as-is, and adds a second read-only rate **`cpk_true`** (same spend ÷ [[ADR-079 — Odometer Reading Ledger]] ledger km) for efficiency, benchmarking and deadhead-inclusive pricing views. See §The Two Bases below.
+
+## The Two Bases
+
+Per [[ADR-126 — Two Cost-Per-Km Bases: Recovery Rate and True Unit Cost]], the same windowed spend is published over two different denominators. They answer different questions and are not interchangeable.
+
+| | Denominator | Answers | Who reads it |
+|---|---|---|---|
+| **`cpk_recovery`** | `Σ WorkOrder.total_distance_actual_km` (billable km) | "what must I charge per km to get my money back?" | `wo_cost_service` at close, Pricing Console, Rate Cards, Spot Quote, VRP estimates, `vehicle_dashboard_service` rollup |
+| **`cpk_true`** | ledger km ([[ADR-079 — Odometer Reading Ledger]]) | "what does a kilometre of wheel-turning actually cost?" | fleet efficiency, vehicle benchmarking, true km/L, [[ADR-125 — Two-View Trip Cost in the Pricing Console (LSP Round-Trip vs Customer Lane)]] deadhead delta |
+
+**The rule: costing and pricing read `cpk_recovery`; efficiency and deadhead read `cpk_true`.** Never a bare `cpk` in a payload or a variable name.
+
+`cpk_recovery` holds an exact absorption identity — `cpk_recovery × Σ WO_km = total spend` — so every baht of spend lands on some WO. Moving the costing basis to `cpk_true` would break it and strand the cost of non-WO running in the same way [[ADR-122 — Fleet Fixed Cost Absorption and the Idle Gap]] describes for fixed cost. That is why ADR-126 adds a rate rather than replacing one.
+
+`cpk_true` is suppressed — not silently backfilled from the WO sum — whenever the ledger cannot support it: sub-contracted vehicles (they write no readings), windows preceding ledger migration, and tenants whose drivers skip the odometer field. Those tenants keep `cpk_recovery` and lose nothing.
+
+**For a vehicle TYPE** (ADR-126 §Phase 1a, added 2026-07-30) the same suppression logic applies one level up. A type publishes `cpk_true` only when its resolving vehicles carry enough of the type's ledger-window **km** (threshold `TYPE_CPK_TRUE_MIN_KM_COVERAGE`, proposed 0.80); the aggregate is the unweighted mean over resolvers only, never a mix of resolved and fallen-back vehicles; and the payload always states the coverage it was computed from. Below threshold the type's `cpk_true` is suppressed and consumers report `cost_basis: cpk_recovery`. This matters because `estimate_trip_cost_for_type` — every type-mode Pricing Console trip and every VRP unspecified slot — averages across a type rather than reading one vehicle.
+
+**Which components actually change with the basis.** Only rates *derived* as spend ÷ km do: **maintenance CPK** and the **`tire_repair`** add-on. Fuel uses a configured `fuel_kmpl`, tire amortization is a lifecycle rate over a tire's rated mileage, and driver / subcontract per-km are contractual — all of them are already true unit rates and are correct on any distance, empty or loaded. Swapping basis does not touch them.
 
 ## Total Variable Cost on a Work Order
 

@@ -4,6 +4,8 @@
 
 > Planner-driven routing helper. Wraps an external solver, stages a proposed plan, lets the planner review and commit. Not the primary path to a [[Work Order]] — manual creation remains the default.
 
+> **Second consumer (2026-06-15):** the Pricing Console reuses this same solver via [[ADR-096 — Pricing Console VRP Auto-Routing via the Existing Solver]] — but with **one mixed-fleet call** (no per-type bucketing, since scenario stops aren't class-constrained) over ad-hoc scenario locations, returning proposed trips for pricing. It reuses `build_solver_payload` + `vrp_client` + the RQ queue unchanged; it does not touch the planner's `vrp_service.plan` / commit path.
+
 ## Context
 
 VRP (Vehicle Routing Problem) is a planning aid. It takes a planner-selected set of [[Order]]s and a planner-selected vehicle pool, asks an external solver for an efficient assignment, and returns a **staged plan** — a proposal, not a commitment. The planner reviews, edits (future), and commits the plan to materialise [[Work Order]]s.

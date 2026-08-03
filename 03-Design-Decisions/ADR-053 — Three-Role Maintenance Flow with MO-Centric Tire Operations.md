@@ -191,6 +191,8 @@ Goods-receipt confirm logic (in `confirm_goods_receipt`) extends:
 
 Backwards-compat: tires already issued in the legacy flow have `Tire` rows born at PR pick. New rule applies to GR confirms going forward; old data unchanged.
 
+**Second birth path (amended by [[ADR-110 — Vehicle-Supplied Tires Carry Zero Cost Basis]]):** tires that arrive *mounted on a vehicle* (OEM on a new truck, or the fitted set on an onboarded used truck) are born via a non-purchasing `vehicle_supplied` path — no GR, no `SparePartDetail`, no CostEvent — with a zero (or remaining-value) cost basis. Goods receipt is no longer the *only* tire-birth trigger.
+
 ### 7. Migration / coexistence
 
 The backend changes ship in waves. During the transition window:

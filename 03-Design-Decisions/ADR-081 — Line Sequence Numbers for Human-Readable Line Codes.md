@@ -41,7 +41,8 @@ Format: `{parent_code}-{prefix}{sequence}`
 | `CustomerInvoiceLine` | `customer_invoice.invoice_code` | `L` | `INV-2025-0042-L1` |
 | `SubcontractorBillLine` | `subcontractor_bill.bill_code` | `L` | `SBL-2025-0001-L1` |
 | `DriverPayoutLine` | `driver_payout.payout_code` | `L` | `PAY-2025-0001-L1` |
-| `ProductGoodsReceiptLine` | `product_goods_receipt.receipt_code` | `L` | `PGRC-2025-0001-L1` |
+
+*(A `ProductGoodsReceiptLine` / `PGRC-` row lived here; the entity was deleted by [[ADR-115 — Spot-Only Product Sourcing (Retire Stocked Inventory)|ADR-115]]. The spare-parts `GR-` row above is unaffected.)*
 
 The parent code must be loaded for the derivation to work. Detail schemas (those using `selectinload` on the parent relationship) already load it; list schemas that do not should either add the field as `allow_none=True` or exclude `line_code` from the list schema.
 

@@ -6,6 +6,8 @@
 
 Accepted
 
+**Amended 2026-07-21 — product revenue bills with its drop.** `per_stop` billable was transport-only (Σ `allocated_share`): a goods order under per_stop under-billed its [[Order Product Line]] revenue even after full delivery. Now per_stop adds each non-cancelled OPL's `total` once the drop it rides on is `done`; locationless OPLs (warehouse pickup, no drop stop) bill when the line itself reaches `delivered`. `all_or_nothing` was already correct (`order.revenue` includes product totals). Boundary reaffirmed the same day: product revenue exists **only at Order level** — WorkOrder/stop revenue and `allocated_share` stay transport-pure, symmetric with [[ADR-094 — product_cogs Is Order Economics, Not Work Order Cost]]'s cost-side rule, so fleet/driver/subcontractor metrics are never polluted by goods margin.
+
 ## Context
 
 When some stops in an [[Order]] fail or are cancelled, the business must decide: do we bill the customer for what was successfully delivered, or do we only bill when everything is complete? Different customers or contract types require different answers. Additionally, operators sometimes need to force-close an order and bill regardless of stop status.
@@ -35,6 +37,8 @@ Order.effective_invoice_policy = Order.invoice_policy_override ?? Customer.defau
 
 **`per_stop`**
 - `billable_revenue = Σ order_location.allocated_share WHERE status=done AND stop_type=drop`
+  `+ Σ order_product_line.total WHERE its drop OL is done AND status ≠ cancelled`
+  `+ Σ order_product_line.total WHERE order_location_id IS NULL AND status = delivered` *(2026-07-21 amendment)*
 - Use when partial delivery has partial value (e.g., milk-run with independent stops)
 
 ### Manual Close

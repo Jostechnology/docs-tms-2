@@ -22,7 +22,7 @@ Vehicle Type is also the price dimension on [[Quotation Service]] per [[ADR-021 
 | `max_payload_kg` | decimal? | Class-level payload limit. Default for all [[Vehicle]] instances of this type. Per-vehicle override allowed on [[Vehicle]]. Used by VRP for capacity-aware routing. |
 | `max_volume_m3` | decimal? | Class-level cargo volume limit. Same default + override pattern as `max_payload_kg`. |
 | `default_fuel_type_id` | int? | FK to [[Fuel Type]]. Class-level default fuel grade. NULL when `is_trailer = true` or when class has no canonical fuel (legacy / mixed). Per-vehicle override on [[Vehicle]]. See [[ADR-044 — Fuel Price Decoupling via FuelType and FuelPriceLog]]. |
-| `default_fuel_lpk` | decimal? | Litres per km. Class-level default consumption rate. Multiplied by current price from [[Fuel Price Log]] at WO cost-compute time to derive the fuel term. Replaces the old `default_fuel_per_km` (baht/km) field per [[ADR-044]]. |
+| `default_fuel_kmpl` | decimal? | **km per litre.** Class-level default fuel economy. At WO cost-compute time litres = `wo.distance / default_fuel_kmpl`, then × current price from [[Fuel Price Log]]. Renamed + inverted from `default_fuel_lpk` (litres/km) per [[ADR-109]]; itself replaced the old `default_fuel_per_km` (baht/km) per [[ADR-044]]. |
 | `default_maintenance_per_km` | decimal | Cold-start seed for the `maintenance` CPK bucket. |
 | `default_tire_per_km` | decimal | Cold-start seed for the `tire` CPK bucket. |
 | `notes` | string | Operational notes |
@@ -45,7 +45,7 @@ Failing this condition triggers the soft-block + free-text override flow on [[Wo
 
 ## CPK Cold-Start Defaults — Maintenance and Tire Only
 
-The `default_maintenance_per_km` and `default_tire_per_km` fields seed [[Cost Per Km]] for vehicles with no history. As soon as a vehicle accumulates events plus km in the lookback window, its computed CPK takes over per [[ADR-032]]. The `FUEL` bucket of [[Cost Per Km]] is no longer read by the cost-compute path — fuel cost is derived from `default_fuel_lpk × price_per_litre × distance` per [[ADR-044]].
+The `default_maintenance_per_km` and `default_tire_per_km` fields seed [[Cost Per Km]] for vehicles with no history. As soon as a vehicle accumulates events plus km in the lookback window, its computed CPK takes over per [[ADR-032]]. The `FUEL` bucket of [[Cost Per Km]] is no longer read by the cost-compute path — fuel cost is derived from `distance / default_fuel_kmpl × price_per_litre` per [[ADR-044]] (unit inverted to km/L by [[ADR-109]]).
 
 Sub-contracted [[Vehicle]] rows do not consult these defaults — sub-contract WO cost is shaped by [[Subcontractor Rate]] and the `subcontract_payout` event per [[ADR-029]].
 
@@ -54,10 +54,10 @@ Sub-contracted [[Vehicle]] rows do not consult these defaults — sub-contract W
 Fuel cost on a trip is computed as:
 
 ```
-resolved_lpk       = vehicle.fuel_lpk       ?? vehicle_type.default_fuel_lpk
+resolved_kmpl      = vehicle.fuel_kmpl      ?? vehicle_type.default_fuel_kmpl
 resolved_fuel_type = vehicle.fuel_type_id   ?? vehicle_type.default_fuel_type_id
 price_per_litre    = FuelPriceLog.get_price_at(resolved_fuel_type, wo.date)
-fuel_cost          = wo.distance × resolved_lpk × price_per_litre
+fuel_cost          = wo.distance / resolved_kmpl × price_per_litre
 ```
 
 Where any input is missing, the cost service falls back per [[ADR-044]]: nearest-prior price for stale dates, recompute warning when no price has ever been seeded.

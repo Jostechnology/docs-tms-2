@@ -152,6 +152,47 @@ A user has many devices (desk browser + phone); fan-out sends to all active ones
 
 FCM client lives in `app/transport/fcm_client.py` (edge, like `gps_client.py`), best-effort with token cleanup on `NotRegistered`/`InvalidToken` responses — never blocks or fails the notification write.
 
+### Delivery mechanics
+
+**FCM is push, not poll — nothing ever polls `t_notification` to send.** The DB row and the push are two parallel outputs of the same consumer step; FCM never reads the database. The send uses the **`firebase-admin` Python SDK** with the recipient's stored device tokens, triggered right after the rows are written.
+
+```mermaid
+sequenceDiagram
+  participant C as Consumer (in relay)
+  participant DB as t_notification (MySQL)
+  participant Q as RQ push queue
+  participant W as RQ worker
+  participant PD as t_push_device
+  participant FCM as FCM (Google)
+  participant D as Device (web SW / mobile)
+
+  C->>DB: bulk-insert rows (durable truth) + commit
+  C->>Q: enqueue send_push(notification_ids)
+  Note over C: relay loop returns — never blocks on push I/O
+  W->>PD: load active fcm_tokens for recipients
+  W->>FCM: send_each_for_multicast(tokens, small payload)
+  FCM->>D: OS toast (works tab-closed / app-killed)
+  FCM-->>W: per-token result
+  W->>PD: mark InvalidToken / NotRegistered rows inactive
+  D->>D: user taps toast → open app
+  D->>DB: GET /notifications → full detail, mark read
+```
+
+Step by step:
+
+1. **Consumer writes the rows and commits.** The `t_notification` rows are now the durable truth, safe regardless of what FCM does next.
+2. **Consumer enqueues an RQ `send_push` job** — it does *not* call FCM inline, so the relay loop never blocks on push I/O. This reuses the existing RQ workers; there is **no dedicated FCM worker**.
+3. **The RQ worker loads tokens** from `t_push_device` for the recipients and calls `messaging.send_each_for_multicast(tokens, message)` in batches of ≤500.
+4. **The payload is small** — title, body, `notification_id`, and deep-link IDs only. The toast pops; tapping it opens the app, which calls `GET /notifications` for full detail and to mark-read. Keeping the payload thin is deliberate: FCM is the tap on the shoulder, not the data channel.
+5. **Token cleanup** — `InvalidToken` / `NotRegistered` responses flip that `t_push_device` row inactive.
+
+**Why this is reliable despite FCM being best-effort:** if Google drops a push, the row is already in the box, and the client's next `GET /notifications/unread-count` poll surfaces it. **Push is the tap; the durable row + client poll is the guarantee.** This is the specific structural fix for the old WebPush-only unreliability.
+
+**Device side (where the OS toast comes from):**
+- **Web** — `firebase-js-sdk` registers a **service worker** that receives the push and raises the OS-level toast even when the TMS tab is closed (the piece that makes it a Windows notification, not an in-app banner).
+- **Mobile** — `firebase_messaging` in Flutter; foreground / background / killed-app delivery.
+- **Token registration** — at login the client requests an FCM token from the SDK and POSTs it to `/notifications/devices` → stored in `t_push_device` (one row per device; a user has many).
+
 ### Endpoints (Controller → Service → Repository)
 
 - `GET /notifications` — the box; paginated, `?unread=true` filter, tenant+user scoped.

@@ -4,7 +4,9 @@
 
 ## Status
 
-Accepted
+Accepted. **Amended by [[ADR-097 — Full-to-Full Fuel Interval for ActualCost]]** — §Detection condition and §Fuel computation below are superseded: bracket logs must be full-tank, litres are summed across the whole interval (mid-trip refills included), and an odometer containment guard is added. The cron / overwrite / versioning / per-stop / manual machinery here is unchanged.
+
+**Further amended by [[ADR-118 — ActualCost Creation Methods and Re-Derivation]]** on two points. (1) §Versioning's *"existing active ActualCost rows block regeneration"* now applies to **the cron path only** — a user-initiated request may explicitly REPLACE the active row (supersede + insert + rewrite `wo.cost`), via `replace: true` on `recompute` or by default on the operator-payload endpoints. The cron keeps the guard and stays idempotent. (2) §Manual override's single escape hatch is generalised into **three named creation methods** on a new `ActualCost.method` enum — `fuel_interval` (this ADR's cron derivation, as amended by ADR-097), `manual_kmpl` (this ADR's operator-supplied figures), and `fuel_entries` (new: operator-entered refill transactions, derived by the system). `generated_by` keeps its existing vocabulary and now means *who triggered it*, with the previously-unused `override:<username>` value defined as a human-triggered recompute. Everything else here — the entity, the overwrite, per-stop splitting, the one-active-row invariant, sub-contract exclusion — is unchanged.
 
 ## Context
 
@@ -165,3 +167,7 @@ Idempotent. Re-running with no new fuel data is a no-op (existing active ActualC
 - [[ADR-029 — Vehicle Pool Unified for In-House and Sub-Contract]]
 - [[ADR-032 — Cost Per Km Cold-Start Default from Vehicle Type]]
 - [[Integration — Fuel Log × Cost Ledger]]
+
+## Amendment — 2026-07-22 ([[ADR-120 — Create-Time Manual ActualCost for Dedicated Trips]])
+
+The `wo.cost` + per-stop overwrite can now also happen **from WO creation** when a dedicated trip attaches a create-time `manual_components` snapshot — not only after close. Planned stops carry no actual distance, so the per-stop split uses the even-split fallback. Versioning, the one-active-row invariant, and the cron's ALREADY_EXISTS guard stand unchanged; the create-time row is simply the ACTIVE row from day 0, superseded later only by an explicit human recompute-with-replace.

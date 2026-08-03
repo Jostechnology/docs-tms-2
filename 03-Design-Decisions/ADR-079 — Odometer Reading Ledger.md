@@ -6,6 +6,8 @@
 
 Accepted. Supersedes the single-field `vehicle.current_odometer` pattern (originally established in the init migration). Affects [[ADR-046 — Work Order Stop Odometer Chain]], [[ADR-058 — Tire Amortization per Work Order]], and [[ADR-070 — Operation Cost Two-Table Model]].
 
+**Amended 2026-07-29 by [[ADR-127 — Odometer Correction Propagates to Cost; Pre-Edit Impact Preview]]** — §4 and §7 below: corrections now propagate to cost automatically, and the human checkpoint moves to a pre-edit impact preview. **Read alongside [[ADR-126 — Two Cost-Per-Km Bases: Recovery Rate and True Unit Cost]]** — its Phase 0 lists five write-path defects in this ledger that have survived because no analytics path has ever read `reading_km`.
+
 ## Context
 
 `Vehicle.current_odometer` is a single mutable field. Every write overwrites the previous value with no history, no source attribution, and no reversal path. This creates three gaps:
@@ -78,6 +80,12 @@ When any new `ACTIVE` reading is created:
 
 Recalculation of flagged cost records is **manual and operator-triggered**, not automatic. Costs that have already been invoiced must be reviewed before recalculation.
 
+> **Amended 2026-07-29 by [[ADR-127 — Odometer Correction Propagates to Cost; Pre-Edit Impact Preview]].** This paragraph no longer holds for `wo.cost`. A correction now runs `finalize_wo_cost` automatically on the affected WO and its [[ADR-056 — Fixed Cost Amortization Mode per Vehicle Type]] same-day siblings, and busts the CPK cache. The human checkpoint moves *before* the edit, to a read-only impact preview endpoint.
+>
+> The invoice concern above does not survive scrutiny: `t_customer_invoice_line.amount` is frozen at issue from `Order.billable_revenue`. **Invoices bill revenue; cost is not on them.** A cost recompute cannot alter a number a customer has been sent — it moves reported margin, which the preview discloses rather than blocks.
+>
+> **Tire recalculation is not affected** and remains manual per §5 — see ADR-127 §3 for why the blast radius differs.
+
 ### 5. Cost record traceability
 
 `accrue_wo_mileage()` (tire_service) receives `vehicle_distance_pairs` derived from WO odometer readings. Each pair must now also carry the `reading_id` of the `WO_COMPLETE` reading that determined the distance. This is stored on a new nullable column `WorkOrder.odometer_reading_id` FK → `m_vehicle_odometer_reading`.
@@ -109,7 +117,7 @@ When the **voided** reading has a WO-derived source, propagate the new `reading_
 
 Notes:
 - `total_distance_actual_km` is recomputed as `odometer_end − odometer_start` only when both anchors are present (mirrors the creation-time logic).
-- This is **display/anchor propagation only**. It does not re-run tire amortization or other downstream cost — those remain governed by the `tire_mileage_needs_recalculation` dirty flag and operator-triggered recalculation (§4–§5).
+- ~~This is **display/anchor propagation only**. It does not re-run tire amortization or other downstream cost — those remain governed by the `tire_mileage_needs_recalculation` dirty flag and operator-triggered recalculation (§4–§5).~~ **Amended 2026-07-29 by [[ADR-127 — Odometer Correction Propagates to Cost; Pre-Edit Impact Preview]] §1.** Propagation is no longer display-only: after the column writes above, the correction calls `finalize_wo_cost` on each affected WO, which repairs `wo.cost`, `wo.fixed_cost_share`, every `stop.cost`, and the ADR-056 sibling cascade. Tire amortization alone stays on the dirty-flag path (ADR-127 §3).
 - A `WO_STOP` correction may break stop-chain monotonicity relative to neighbouring stops (corrections deliberately bypass the monotonicity check). The dirty flag on the parent WO signals the operator to review the chain.
 
 ### 8. What this does NOT change

@@ -28,9 +28,12 @@ Customer holds the default invoice policy that propagates down through Quotation
 
 ## Ownership Chain
 
+A Customer may also carry a per-customer product price list ([[Customer Product]]) that prefills selling prices at order creation — auto-fill only, never a pricing authority ([[ADR-116 — Product Price Catalogs for Auto-Fill (Supplier and Customer)|ADR-116]]); managed on the Customer detail page.
+
 ```
 Customer
   ├── N Customer Location  (master sites)
+  ├── N Customer Product   (price list — prefill only, ADR-116)
   ├── N Service            (per-customer routes — see ADR-020)
   ├── N Quotation
   │     └── N Quotation Service  → Service + vehicle_type + PriceRule + AllocationRule
@@ -76,6 +79,7 @@ Cross-customer analytics ("which lanes are busiest across all customers") group 
 - [[Quotation]] — commercial agreements
 - [[Service]] — per-customer route catalog
 - [[Customer Location]] — sites
+- [[Customer Product]] — per-customer selling-price list (prefill only, ADR-116)
 - [[Order]] — placed orders
 - [[Model — Order to Work Order Chain]]
 - [[ADR-011 — Partial Invoice Policy per Customer]]

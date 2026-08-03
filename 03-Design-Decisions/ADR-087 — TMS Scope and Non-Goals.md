@@ -67,6 +67,14 @@ Each item surfaced while reading the PCG workbook, classified against the filter
 
 **Net build surface:** #6 (detention lifecycle) is the one genuinely new spine-strengthening build. #1 shrinks to a single nullable field (`appointment_at`) — windows + on-time are *already done*; consumption logic TBD. #2 and #3 are surfacing/assembly on existing capability. #4 and #7-barcode are integration contracts. #2b and #5 are explicitly out.
 
+### Amendments
+
+This scope is amended, one narrow justified slice at a time, by later ADRs rather than rewritten:
+
+- [[ADR-103 — Returnable Containers and Post-Plan Load Visualization|ADR-103]] amends row **2b** — post-plan, display-only, opaque-unit load-fit viewer permitted (supersedes "heuristic flag only").
+- [[ADR-104 — Package Scanning, Load Manifest, and Geofence Departure Alert|ADR-104]] completes row **7** — package scan + load manifest + start-gate.
+- [[ADR-105 — Delivery Document Return Control|ADR-105]] pulls **physical delivery-document return tracking IN** — previously implied OUT under "post-delivery document handling." Custody + return only (type, number, returned/pending); generation stays [[ADR-098 — Multi-Tenant Document Generation|ADR-098]], AR collection stays billing.
+
 ## Consequences
 
 - **Sell the suite, not a stretched TMS.** The response to a PCG-shaped doc is "here is where our TMS plugs into our WMS/OMS, and here is the seam" — which wins the deal *and* protects the product.
@@ -83,3 +91,4 @@ Each item surfaced while reading the PCG workbook, classified against the filter
 - [[ADR-084 — BEWAGON Pre-Work Readiness Checklist and Gate]] — soft-block pattern reused by point 7
 - [[Report — On-Time Delivery]] — made truthful by point 1
 - [[Unplanned Topics and Remaining Decisions]] — where points 1 and 6 should land as implementation TODOs
+- [[ADR-105 — Delivery Document Return Control]] — amends this scope to own physical document custody-and-return

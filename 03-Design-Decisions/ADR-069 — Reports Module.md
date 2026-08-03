@@ -211,7 +211,17 @@ The Reports module ships with these definitions, grouped by domain. Each has its
 | `subcontractor_summary` | [[ADR-029 — Subcontractor Vehicle Assignment]] + [[ADR-051 — Billing Documents Append-Only, Reversed by Credit Notes]] (AP side) |
 | `subcontractor_performance` | Same + on-time stop logic shared with `on_time_delivery` |
 
-Several of these are ports of equivalent reports from the previous system that proved useful. Reports without a clear domain question or data source (customer satisfaction, ad-hoc daily-usage dumps) are intentionally not ported; the dashboards from [[ADR-062]] cover most of those needs.
+Several of these are ports of equivalent reports from the previous system that proved useful. Reports without a clear domain question or data source (customer satisfaction, *formless* ad-hoc dumps) are intentionally not ported; the dashboards from [[ADR-062]] cover most of those needs.
+
+**Amendment (2026-06-18) — daily vehicle-usage reports are in scope.** The earlier wording lumped "daily-usage dumps" into the de-scoped pile. On porting the legacy 13.1.x family it became clear these are *not* formless dumps — each has a precise domain question and is a structural sibling of `vehicle_distance` / `driver_utilisation`. Three were added:
+
+| Code | Question | Metric |
+|---|---|---|
+| `vehicle_daily_usage` (13.1.8) | "How many hours did each vehicle work each day vs the hours it was available?" | Σ `work_ended_at − driving_started_at` over the day's COMPLETED WOs ÷ `available_hours` (request param, default 24). Graded ดีมาก/ดี/ปานกลาง/ใช้งานน้อย. |
+| `vehicle_daily_usage_weight` (13.1.9) | "How full by weight was each vehicle each day?" | Σ `OrderLocation.weight_kg` over DROP+DONE stops ÷ `Vehicle.max_payload_kg`. |
+| `vehicle_daily_usage_volume` (13.1.10) | "How full by volume was each vehicle each day?" | Σ `OrderLocation.volume_m3` over DROP+DONE stops ÷ `Vehicle.max_volume_m3`. |
+
+Row granularity is **(vehicle, day)**, `day = WorkOrder.date`. This diverges from the legacy single-day, (vehicle, driver)-grouped form: v2 takes a from/to window like every other report. A multi-trip day can push the load % above 100% — the `wo_count` column makes that explicit rather than hiding it. Still de-scoped: the formless "dump everything for a day" export, which has no fixed question and belongs in dashboards.
 
 ### Out of Scope
 
@@ -241,6 +251,7 @@ Several of these are ports of equivalent reports from the previous system that p
 - [[ADR-013 — Driver as Cost Entity, Not Employee]] — the design choice that motivates the burden multiplier needing to be report-side, not per-WO
 - [[ADR-005 — Finance vs Operations Cost Views]] — the two-view stance reports must respect
 - [[Monthly Operational Cost]] — the overhead bucket that feeds the burden multiplier
+- [[ADR-123 — Configurable Burden Method (Declared Overhead Rate)]] — makes the burden multiplier's source pluggable (computed pot vs declared per-type rate)
 - [[Integration — Order × Cost Ledger]] — primary data source for P&L-shape reports
 - [[Unplanned Topics and Remaining Decisions]] — this ADR retires the "Reports module" deferral
 - [[CLAUDE.md]] — three-layer architecture; reports follow it

@@ -34,6 +34,7 @@ One dashboard per module. Initial scope:
 | Module | Dashboard sketch |
 |---|---|
 | [[01-Architecture/Module — Vehicle Maintenance\|Maintenance]] | Open MO count by status, MTTR trend, breakdown vs PM ratio, top failing parts, garage spend |
+| [[01-Architecture/Module — Vehicle Maintenance\|Maintenance]] (fleet-health, added 2026-06-18) | Vehicles under repair, monthly maintenance cost by vehicle type, availability % by vehicle type, tire-tread wear, accident stats per driver, accident overview, driver safe-driving score |
 | [[01-Architecture/Module — Cost Ledger\|Cost Ledger]] / Finance | AR aging buckets per [[ADR-051 — Billing Documents Append-Only, Reversed by Credit Notes\|ADR-051]], AP aging, DSO/DPO, cash position, revenue vs cost month, overdue alerts |
 | Vehicle / Fleet | Utilisation %, fuel cost per km trend per [[ADR-044 — Fuel Price Decoupling via FuelType and FuelPriceLog\|ADR-044]], idle vehicles, upcoming PM |
 | [[01-Architecture/Module — Order Management\|Order]] | Order count by status, revenue trend per [[ADR-006 — Revenue Lives on Order, Not Work Order\|ADR-006]], top customers, quote→order conversion |
@@ -41,6 +42,26 @@ One dashboard per module. Initial scope:
 | [[01-Architecture/Module — Spare Parts\|Spare Parts]] | Inventory value, stockout risk, slow movers, cycle count variance |
 
 Each is independent. Adding a seventh module's dashboard does not touch any existing one.
+
+**Amendment (2026-06-18) — Maintenance fleet-health widgets.** Seven widgets were added to the Maintenance dashboard payload under a `fleet_health` key (same single endpoint, same tiered cache). Six map directly onto existing models:
+
+| Widget | Source |
+|---|---|
+| Vehicles under repair | [[Maintenance Order]] with an open status, joined to [[Vehicle]] / [[Vehicle Type]] / [[Garage]]; days-in-repair from `started_at`. |
+| Monthly maintenance cost by vehicle type | [[Cost Event]] `source_type=maintenance`, `entity_type=vehicle`, grouped by month × `vehicle_type_id`. Cost-gated (`SENSITIVE_COST.view`). |
+| Availability % by vehicle type | `COUNT(status=active) / COUNT(non-disposed)` per [[Vehicle Type]]. |
+| Tire-tread wear | latest [[Tire Depth Reading]] per `mounted` [[Tire]]; bucketed critical `<3mm` / warning `<5mm`. |
+| Accident stats per driver | [[Accident Detail]] grouped by [[Driver]], split by severity. |
+| Accident overview | [[Accident Detail]] totals by severity + third-party share + monthly trend. |
+
+The seventh, **driver safe-driving**, has no telematics/violation feed in the model, so it ships as a **v1 accident-based proxy**: `score = max(0, 100 − weighted_incident_points × 8)` with severity weights minor=1 / major=3 / total_loss=5, over trip exposure (distinct WOs driven as MAIN). A dedicated `DriverSafetyScore` entity (telematics, harsh-braking, speeding) is deferred to a future ADR; the widget carries a `method` string so the UI labels it a proxy. This is the only one of the seven that isn't a clean read of an existing domain concept.
+
+**Amendment (2026-06-18) — Fleet Calendar.** Builds the "standalone Vehicle/Fleet dashboard" that was previously deferred as likely-redundant — it isn't, because it answers a *temporal* question the Maintenance and Work Order dashboards don't: per calendar day, how much of the fleet ran vs sat idle vs was in the shop. It lives **inside the Vehicle module** (sidebar sub-item under รถ, route `/vehicle/calendar`), not as a top-level module. Two endpoints, same tiered-cache pattern, gated with `FLEET_CALENDAR.view` — a sub-permission under `VEHICLE` (level 2, seeded in `seeds/permissions.yml`):
+
+- `GET /api/fleet/calendar?from&to&vehicle_type_id&ownership` — a month grid. Per day: running tractors (distinct vehicles on a WO with status in_progress/completed/closed_partial), idle (`fleet − running − in_maintenance`, floored at 0), in-maintenance (open MO window overlapping the day), utilisation %, WO/completed/planned counts, drivers working, distance, cost, accidents. Plus a fleet snapshot (non-disposed, by ownership/type) and month summary (avg utilisation, peak day, totals).
+- `GET /api/fleet/calendar/day?date` — click-through: the running vehicles (plate / type / driver / WO / distance), the in-maintenance list, and the idle list.
+
+Fleet size is a **current** snapshot applied to every day in the window — an approximation for past days (a since-disposed vehicle that ran shows up in `running` but not the fleet denominator), hence the `idle` floor at 0. Range capped at 92 days. FE is a heat-shaded month calendar (utilisation → cell colour) with a day-detail modal; cost/revenue gated by `canSeeCost()`.
 
 ### Endpoint Shape
 

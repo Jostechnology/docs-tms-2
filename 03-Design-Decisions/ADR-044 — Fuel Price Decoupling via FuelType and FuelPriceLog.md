@@ -4,7 +4,7 @@
 
 ## Status
 
-Accepted
+Accepted. **Amended by [[ADR-109 — Unify Fuel Efficiency Metric on km per Litre]]** — the consumption rate defined here as litres/km (`default_fuel_lpk` / `fuel_lpk`) is inverted to km/L (`default_fuel_kmpl` / `fuel_kmpl`); the `fuel_cost = distance × lpk × price` formula below becomes `distance / kmpl × price`. Read the §Decision formulas with that substitution.
 
 ## Context
 
@@ -132,3 +132,12 @@ No production data exists yet. Schema is created fresh; no row-level migration i
 - [[ADR-029 — Vehicle Pool Unified for In-House and Sub-Contract]] — sub-contract still excluded from variable cost
 - [[ADR-032 — Cost Per Km Cold-Start Default from Vehicle Type]] — applies only to maintenance / tire now
 - [[ADR-043 — ActualCost Cron Overrides wo.cost with Fuel-Derived Cost]] — actual-cost path independent of LPK × price
+
+## Amendment — SaaS Tenancy (2026-07-06)
+
+[[Fuel Type]] and [[Fuel Price Log]] were written pre-SaaS as a single global catalog. On `saas-dev` both are now **GroupScopedMixin** tables: each tenant carries its own fuel grades and price history.
+
+- `FuelType.code` uniqueness moves from global to `(group_id, code)` — every tenant gets the same clean slugs (`DIESEL_B7`, not `DIESEL_B7_2`).
+- **Bangchak sync fans out per tenant.** The daily CLI cron (`flask sync-fuel-prices`, system context) fetches the price list once and upserts FuelType + FuelPriceLog rows for every *active, non-sentinel* group. The manual sync endpoint runs in a tenant request and touches only the caller's group.
+- Migration `a109fuelgroupscope` backfills by **replication**: each existing row is claimed by its `created_by` user's group, every other real group gets a clone (catalog + full price history), and cross-group `vehicle_type.default_fuel_type_id` / `vehicle.fuel_type_id` references are re-pointed to the referencing group's clone. Claim-only backfill would have silently broken other tenants' fuel price resolution.
+- Price resolution at compute (§ above) is unchanged — `fuel_type_id` is now a per-tenant row, and PK-based lookups remain correct even in system contexts where the auto-filter is off.

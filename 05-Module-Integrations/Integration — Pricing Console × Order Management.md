@@ -2,6 +2,8 @@
 
 #integration #module/pricing-console #module/order-mgmt #status/active
 
+> **Superseded mapping — see [[ADR-095 — Pricing Console Scenario Drafts, Direct Spot-Order Commit, and Optional Work-Order Chaining]] (2026-06-15).** Option A below (scenario payload stored as `scenario_json` on a DRAFT Quotation) is **replaced**: in-progress scenarios now persist in a dedicated `m_pricing_scenario_draft` entity, and committing a scenario creates a **spot-mode Order directly** ([[ADR-048]]), optionally chaining Work Orders ([[ADR-090]]). The line "Does not create Orders" is reversed. Option B's rejection still stands — commits go through spot-mode, **not** auto-generated QuotationServices, so [[ADR-020]]/[[ADR-021]] remain intact. The Option-A description is kept below for history; do not implement it.
+
 > How a saved [[Pricing Scenario]] becomes (and reloads from) a [[Quotation]]. This integration has a real modelling decision flagged at the top — the scenario's shape and Quotation's structure do not line up trivially, and V1 picks the simplest honest mapping.
 
 ## The Mapping Question

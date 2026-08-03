@@ -30,7 +30,7 @@ The two views are deliberately disjoint per [[ADR-005 — Finance vs Operations 
 
 | Cost | Where it lives instead |
 |---|---|
-| Vehicle depreciation, insurance, registration | Per-WO `fixed_cost_share` via [[Cost Rule]] (entity_type=vehicle) |
+| Vehicle depreciation, insurance, registration | Per-WO `fixed_cost_share` via [[Cost Rule]] (entity_type=vehicle) — but **only on days a vehicle runs**; the remainder is measured separately, see [[#Fleet Fixed Cost and the Idle Gap]] |
 | Fuel, maintenance, tire | Per-WO `variable_cost` via [[Cost Per Km]] |
 | Driver salary | Per-WO via duration share ([[ADR-019 — Driver Salary Allocation by Duration Share]]) |
 | Driver per-trip / per-km | Per-WO `driver_cost` via [[Driver Rate]] |
@@ -54,6 +54,48 @@ Filter is by `entity_type` AND `cost_classification`. This avoids accidentally i
 Daily proration follows [[ADR-003 — Month-by-Month Proration]] (uses each month's actual `days_in_month` for accurate Feb-vs-Dec rates).
 
 Amortized purchases (e.g., a 1.2M warehouse roof spread over 12 months) use the existing CostRule shape — `frequency=monthly`, `amount = total / months`, `effective_from = purchase_date`, `effective_until = purchase_date + N months − 1 day`. No separate amortization table.
+
+## Fleet Fixed Cost and the Idle Gap
+
+Per [[ADR-122 — Fleet Fixed Cost Absorption and the Idle Gap]].
+
+This pot excludes `entity_type=vehicle` on purpose — vehicle fixed cost belongs to the per-WO view as `fixed_cost_share`. But that share is only charged **on days a vehicle actually runs a Work Order**, and only for OWNED / LEASED assets ([[ADR-029 — Vehicle Pool Unified for In-House and Sub-Contract]] zeroes sub-contract). Idle-day depreciation, insurance and tax therefore land in neither view.
+
+[[ADR-005 — Finance vs Operations Cost Views]] named this deliberately — the gap is a fleet-utilization signal, not a bug — but never defined how to measure it. Three companion figures do, computed over the same window as the overhead pot and shown alongside it on the Operation Cost page:
+
+```
+fleet_fixed_incurred(window) =
+    Σ CostRule (entity_type = vehicle,
+                cost_classification = fixed_time,
+                vehicle.ownership ∈ {owned, leased})
+      day-prorated per [[ADR-003 — Month-by-Month Proration]]
+
+fleet_fixed_absorbed(window) =
+    Σ fixed_cost_share over WOs with status = completed
+      and driving_started_at ∈ window
+      (ACTIVE ActualCost snapshot when present, else the ADR-023 CPK recompute)
+
+fleet_fixed_idle = fleet_fixed_incurred − fleet_fixed_absorbed
+```
+
+One-off vehicle CostEvents are **excluded** from `fleet_fixed_incurred` — those are per-WO incidentals and already sit in `events_cost`.
+
+`fleet_fixed_idle` is reported, never allocated. It is not added to `burden_uplift`, to any trip's cost, or to any quoted price. Charging idle cost to the trips that did run inverts the causality — the cost is caused by the *absence* of work.
+
+Surfaced on `GET /api/operations/overhead_snapshot` as `fleet_fixed_incurred`, `fleet_fixed_absorbed`, `fleet_fixed_idle`, `idle_pct`:
+
+```
+Operation Cost — 2026-07
+────────────────────────────────────────────
+Office overhead (user + facility)    285,000
+Fleet fixed incurred                 412,000
+  ├ absorbed into work orders        368,000
+  └ idle / unabsorbed                 44,000   (10.7%)
+
+burden_uplift = 285,000 / Σ wo.cost           (unchanged)
+```
+
+The accuracy of `fleet_fixed_absorbed` depends on the fixed-share fix in the [[ADR-056 — Fixed Cost Amortization Mode per Vehicle Type]] amendment — until that lands, absorbed is overstated on multi-trip days and idle reads artificially low.
 
 ## Why CostRule + CostEvent, not a dedicated table
 
@@ -90,6 +132,12 @@ See [[Report — Monthly Operational Cost]] for the runnable definition with XLS
 
 Finance occasionally needs a fully-loaded trip cost view (pricing decisions, external reporting). Allocating overhead back to `work_order.cost` is rejected by design — see [[ADR-013 — Driver as Cost Entity, Not Employee]] and the rejection rationale. Instead, a report-side burden multiplier is computed at run time from `Monthly Operational Cost / direct cost` for a chosen window, applied only in the report output, and never persisted to source data. See [[Report — WO Burdened P&L]] and [[ADR-069 — Reports Module]].
 
+### Computed pot vs declared rate
+
+The `Monthly Operational Cost / direct cost` multiplier is the **default** (`computed`) burden method. Per [[ADR-123 — Configurable Burden Method (Declared Overhead Rate)]], a tenant may instead **declare** its operating-cost rate — a flat percentage of direct cost, or baht per trip / per km, set per vehicle type with a tenant-wide default. Declared rates are stored in `t_operation_cost_burden_rule` under `OPERATION_COST`, resolved per-type at report time, and never touch `work_order.cost`.
+
+When a tenant runs a declared method, **this pot no longer feeds the burden.** The Monthly Operational Cost totals (and the fleet-fixed incurred/absorbed/idle figures below) remain live and are still shown on the Operation Cost page, but as **informational** finance figures — the P&L burden comes from the declared rate, not this pot. A reader must not expect the two to reconcile in that mode. Nothing here changes for a tenant on the default `computed` method.
+
 ## Related
 
 - [[Cost Ledger — Overview]]
@@ -109,3 +157,6 @@ Finance occasionally needs a fully-loaded trip cost view (pricing decisions, ext
 - [[Reports — Overview]]
 
 - [[ADR-106 — Per-Vehicle Overhead Allocation via km-Share]] — report-side per-vehicle/type burden split (km-weighted) over this pot
+- [[ADR-122 — Fleet Fixed Cost Absorption and the Idle Gap]] — the companion measure: vehicle fixed cost incurred vs absorbed, and the unallocated remainder
+- [[ADR-056 — Fixed Cost Amortization Mode per Vehicle Type]] — how `fixed_cost_share` is attributed per trip; its 2026-07-24 amendment is a prerequisite for accurate absorbed figures
+- [[ADR-123 — Configurable Burden Method (Declared Overhead Rate)]] — lets a tenant declare its burden rate instead of computing it from this pot; config lives under `OPERATION_COST`

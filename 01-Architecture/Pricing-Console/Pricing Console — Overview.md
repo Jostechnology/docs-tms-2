@@ -4,6 +4,8 @@
 
 > Planner-cockpit-shaped sandbox for cost-based pricing decisions. User drops ad-hoc locations (not necessarily registered customers), arranges them across one or more hypothetical trips, and reads back the full cost stack — direct + overhead burden — to inform a quote. Ephemeral by default; one button saves the scenario as a [[Quotation]] draft. The natural home for overhead context at pricing time, without violating [[ADR-013 — Driver as Cost Entity, Not Employee]].
 
+> **Updated by [[ADR-095 — Pricing Console Scenario Drafts, Direct Spot-Order Commit, and Optional Work-Order Chaining]] (2026-06-15).** Persistence and output changed: scenarios now save to a dedicated `m_pricing_scenario_draft` entity (not a Quotation), location entry gains name-search (reuses `POST /geocode/forward`), and the console can **commit a scenario directly to a spot-mode Order** ([[ADR-048]]) and optionally chain **Work Orders** ([[ADR-090]]). The "Save as Quotation draft" capability is removed. Rows in the tables below describing Quotation save/round-trip and "saving independently of Quotation" are superseded by ADR-095.
+
 ## Why This Exists
 
 LSPs that quote purely on perceived per-trip cost go bankrupt — overhead is real money the office bears regardless of which truck moves. But the system already (correctly) refuses to allocate overhead onto `work_order.cost` per [[ADR-013]], because there is no honest per-trip allocation key for controller salaries or office rent. The two truths together create a gap: pricing users need to *see* overhead at decision time, even though it must not be baked into per-WO source data.
@@ -33,10 +35,10 @@ This is also the system's first **stateless tool** module — every previous mod
 
 | Capability | Why deferred |
 |---|---|
-| Auto-sequence stops within a trip | Deferred to VRP arrival. V1 = user orders manually |
+| ~~Auto-sequence stops within a trip~~ | **Delivered by [[ADR-096 — Pricing Console VRP Auto-Routing via the Existing Solver]]** — "Auto-route" runs the existing solver (one mixed-fleet call) to split stops across trips by capacity and sequence them. Manual ordering still available |
 | Service time per stop | Deferred to VRP arrival. V1 uses ORS `duration_s` only for driver salary share |
 | ~~Markup / suggested price~~ | **No longer out of scope — added by [[ADR-085 — Pricing Calculator Suite — Suggested Price, Simulators, and Persisted Rate Cards]]** (2026-06-05). The console still defaults to cost-only; suggested price is an additive *hint* layer (see Calculator Suite below). Committed revenue still flows only through a [[Price Rule]] |
-| Multi-vehicle optimisation (VRP) | Future. V1 user manually decides how to split stops across trips |
+| ~~Multi-vehicle optimisation (VRP)~~ | **Delivered by [[ADR-096 — Pricing Console VRP Auto-Routing via the Existing Solver]]** — operator sets a vehicle pool (types × counts) + origin; the solver splits + sequences. In-house only; weights drive the capacity split |
 | Saving scenarios independently of Quotation | A scenario without a Quotation has no audit identity. If the user wants persistence, they save as a quote (status=DRAFT is fine) |
 | Geocoding free-text addresses | Out for V1. Users drop on map or pick from registered locations / yards, same as [[Planner Console]] |
 | Dashboards / activity tracking | Console is a tool, not a tracked workflow. No dashboard tile |

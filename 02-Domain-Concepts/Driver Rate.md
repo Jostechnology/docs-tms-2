@@ -93,6 +93,7 @@ driver_pay_on_wo =
 **API:**
 - Set at assign time: include `rate_override_amount` + `rate_override_reason` in `POST /api/work_orders/<id>/drivers`.
 - Set / update / clear later: `PATCH /api/work_order_drivers/<wod_id>/rate_override` with `{amount, reason}`. `amount=null` clears the override.
+- Set at WO creation ([[ADR-115 — Spot-Only Product Sourcing (Retire Stocked Inventory)|ADR-115]] §5): `POST /api/orders/<id>/create_work_orders` (the [[ADR-112 — Direct Trip Orders and the One-Line Trip Presentation Contract|ADR-112]] chaining endpoint) accepts `rate_override_amount` + `rate_override_reason` in the body — requires `driver_id` in the same body; reason required whenever the amount is set; amount may be `0`. Threaded onto the created main `WorkOrderDriver`; same semantics as above.
 
 **Audit:** `created_by` / `updated_by` on `WorkOrderDriver` (AuditMixin) plus the explicit reason field give the paper trail.
 

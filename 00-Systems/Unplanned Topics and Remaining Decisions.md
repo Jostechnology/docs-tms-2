@@ -36,6 +36,26 @@ No urgency; record only when business signals it.
 
 ---
 
+## Planner / VRP
+
+### Thai administrative geo dataset — address → approximate coords for unroutable stops
+
+> **Promoted → [[ADR-121 — Geocoding Tier Cascade with Thai Administrative Geo Dataset]]** (2026-07-23, proposed). Driver was the PO's open-order-without-CustomerLocation requirement; the ADR keeps coords NOT NULL and designs the pin → parser/dataset gate → swappable geocoder provider → centroid cascade. Item kept below for history.
+
+**Problem.** A stop without lat/lng cannot enter the VRP travel matrix. Today the schema prevents this for own data (CustomerLocation and OrderLocation enforce NOT NULL coords; SupplierSite validates before snapshot), and the planner excludes any drifted coord-less OL with a warning rather than failing the plan. But "exclude + warn" is weak UX: the operator must go geocode the location by hand before it can be planned at all. Meanwhile the solver repo already contains a Thai geo primitive — `match_strings_to_districts` fuzzy-matches `location_detail` strings against a Bangkok district table (used only for the traffic-ellipse speed model today).
+
+**Idea.** Import a full Thai administrative dataset — จังหวัด / อำเภอ / ตำบล (/ หมู่บ้าน where available) with centroids and polygons — so an address-only stop can be resolved to an *approximate* coordinate (subdistrict centroid) instead of being excluded. Candidate sources: TH administrative boundaries (e.g. GADM / HDX / กรมการปกครอง datasets); needs licensing + freshness review.
+
+**Sketch of the shape (not designed).**
+- New reference tables (province → district → subdistrict, centroid + polygon), tenant-independent master data.
+- An address parser/matcher (the solver's rapidfuzz district matching generalized beyond Bangkok) that yields `(centroid, confidence, admin_level)`.
+- Planner semantics: an approximated stop enters the matrix at its centroid but is **flagged** (`coords_approximate`) — shown distinctly on the map, never used for geofence/check-in tolerance (ADR-060 ambiguity stays its own concept), and re-resolved once real coords are entered.
+- Possibly the same dataset powers import validation ("address names a district that doesn't exist") and the traffic model beyond Bangkok.
+
+**Decision needed.** Whether approximate routing is acceptable at all (a subdistrict centroid can be tens of km off in rural provinces — bad ETAs, bad deadhead); which dataset + update cadence; where matching lives (TMS vs solver repo); and whether the first consumer is actually the planner or the import validator. Deferred — the current exclude-with-warning behavior plus the `time_window_sensitive` relaxation option covers the immediate operational pain.
+
+---
+
 ## Smaller spec gaps
 
 ### Future: variable per-stop pricing (was `by_quoted_sub_price`)
@@ -83,6 +103,27 @@ For comparison, the other allocation methods only define **how** to split:
 - **Single-flight lock** for dashboard cache stampede mitigation. Add when measurement shows a real problem (Tier 1 query >2s + >10 concurrent operators). Pattern documented in [[ADR-062]].
 - **Tier-3 pre-aggregation tables** (`t_daily_stat_{module}`) — lazy add per module if long-range queries get slow. Skeleton documented in [[ADR-062]].
 - **Standalone Vehicle dashboard** — only build if Maintenance + Work Order dashboards leave a real gap. Fleet KPIs mostly land on those two; redundant standalone is not worth the maintenance cost.
+
+### Fleet fixed cost / idle gap (ADR-122)
+
+- **Per-yard idle split.** `fleet_fixed_incurred` is fleet-global in v1. Splitting it by yard needs the [[ADR-119 — Own-Fleet Yards and Vehicle Home-Yard Assignment]] migrations applied first; `compute_overhead` already pots by `yard_id`, so the shape exists to copy.
+- **Fleet-configuration completeness check.** A vehicle with no `fixed_time` CostRule contributes 0 to both incurred and absorbed, so the idle gap cannot distinguish a mis-configured asset from a correctly-costed one. Needs a separate audit surface — "in-house vehicles with no depreciation/insurance rule active on date X" — probably alongside the fleet-health widgets rather than inside the cost path.
+- **Re-derivation sweep for frozen `ActualCost.fixed_cost_share`.** Existing ACTIVE snapshots hold whatever share was computed at derivation time, including the pre-fix inflated values. Correcting them is a bulk re-derivation per [[ADR-118 — ActualCost Creation Methods and Re-Derivation]], not a side effect of the [[ADR-056 — Fixed Cost Amortization Mode per Vehicle Type]] fix. Decide whether historical rows are worth restating before running it.
+
+### Odometer ledger integrity (ADR-079 — now split across ADR-126 Phase 0 and ADR-127)
+
+> **Decided 2026-07-29 — most of this section has moved into ADRs.** The correction-propagates-to-cost gap and the missing cache-bust hooks are now [[ADR-127 — Odometer Correction Propagates to Cost; Pre-Edit Impact Preview]] (`#status/accepted`, not built). The remaining four write-path defects are [[ADR-126 — Two Cost-Per-Km Bases: Recovery Rate and True Unit Cost]] Phase 0. What is left below is the reconciliation report and the fleet-behaviour diagnostic.
+>
+> The root cause of all of them: the [[ADR-079 — Odometer Reading Ledger]] ledger has **never been read by any analytics code path** — `reading_km` is consumed by zero aggregate queries, and `odometer_reading_repository` contains no `MIN`/`MAX`/`SUM`. Nothing has ever forced the data to add up. These are live defects; they corrupt the correction flow today, not just an unbuilt rate.
+
+**Moved to [[ADR-126 — Two Cost-Per-Km Bases: Recovery Rate and True Unit Cost]] Phase 0** — corrections stamped with `bangkok_now()` instead of inheriting `replaces.recorded_at`; vehicles created with a `current_odometer` and no ledger row; fuel-log edits and deletes orphaning their readings; and the deliberately non-monotonic ACTIVE ledger, which is a constraint to write aggregates against rather than a bug (ADR-126 §Aggregate defines the ordered clamped-successive-difference form).
+
+**Moved to [[ADR-127 — Odometer Correction Propagates to Cost; Pre-Edit Impact Preview]]** — `cost_cache.bust_cpk` missing from every odometer path, and the larger finding behind it: a correction repairs `wo.total_distance_actual_km` but leaves `wo.cost`, `wo.fixed_cost_share`, every `stop.cost`, the [[ADR-056 — Fixed Cost Amortization Mode per Vehicle Type]] sibling cascade and any `ActualCost` untouched. The ledger reverted the value and not the money.
+
+Still open here:
+
+- **Reconciliation report, before anything trusts the ledger.** Per vehicle per month: ledger distance vs WO-sum distance vs the `vehicle_distance` report's `effective_distance_km`, with the discrepancy distribution. Acceptance gate for ADR-126 Phase 1. Lower stakes than it first appeared — since `cpk_recovery` no longer moves, failing the gate withholds a new column rather than corrupting a live rate.
+- **`return_leg_km` fleet-behaviour diagnostic — cheap, independent, worth doing first.** `wo.odometer_end − MAX(stop.odometer_end)` per WO; distribution per vehicle, per driver, per tenant. Needs no ledger work and no Phase 0 — both columns exist today. **Not a correctness check**: the WO close point is operator discretion by design, so there is no wrong answer. It reports how a fleet actually runs (consistently large → returns to yard; ≈ 0 → chains jobs from where it finished) and therefore how far apart `cpk_recovery` and `cpk_true` will sit before either is built.
 
 ### Billing schedule (ADR-063)
 

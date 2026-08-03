@@ -20,7 +20,7 @@ A Cost Event records something that happened once — a purchase, a repair, a bo
 |`amount`|decimal|May be negative for refunds, payouts, disposals, reversals — see [[ADR-018 — Negative Amounts and Disposal]]|
 |`occurred_on`|date|When it happened|
 |`work_order_id`|string?|Optional. When set, this Event is a per-WO incidental — see [[ADR-015 — Per-WO Cost Events]]|
-|`source_type`|enum|`manual`, `mobile_entry`, `fuel_log`, `maintenance`, `repair`, `reversal`, `correction`|
+|`source_type`|enum|`manual`, `mobile_entry`, `fuel_log`, `maintenance`, `repair`, `reversal`, `correction`, `sourcing_allocation` ([[ADR-075]]), `order_product_line` ([[ADR-092]] — direct record-only COGS)|
 |`source_ref`|string?|Reference to originating record (FuelLog id, original CostEvent id for reversals, etc.)|
 |`metadata`|json?|Flexible extra data (repair description, invoice ref, etc.)|
 
@@ -62,3 +62,7 @@ A Cost Event records something that happened once — a purchase, a repair, a bo
 - [[ADR-015 — Per-WO Cost Events]]
 - [[ADR-017 — Append-Only CostEvents]]
 - [[ADR-018 — Negative Amounts and Disposal]]
+- [[ADR-075 — Product Sourcing, Inventory, COGS, and Invoice Presentation]] — `product_cogs` event_type (emitted at procurement-stop completion)
+- [[ADR-092 — Record-Only Product Mode (Order-Level COGS Without Sourcing)]] — `product_cogs` emitted directly from the order line at confirm
+- [[ADR-093 — product_cogs Cost Classification is one_off]] — `product_cogs` uses `one_off` (not `variable_usage`/`direct_variable`)
+- [[ADR-094 — product_cogs Is Order Economics, Not WorkOrder Cost]] — `product_cogs` emits `work_order_id = NULL`; attributed to Order via `source_ref`, never in WO `events_cost`

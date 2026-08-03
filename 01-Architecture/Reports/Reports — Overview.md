@@ -163,6 +163,9 @@ The first PR ships these definitions. Each gets its own page under this folder.
 |---|---|---|
 | [[Report — Vehicle Fuel Consumption]] | "Litres burned, km/L, baht/km per vehicle — fuel efficiency lens." | `REPORT.vehicle_fuel_consumption.run` |
 | [[Report — Vehicle Distance]] | "Distance per vehicle per period — maintenance / tire / payroll input." | `REPORT.vehicle_distance.run` |
+| `vehicle_daily_usage` | "Hours worked per vehicle per day vs available hours — time-utilisation, graded (legacy 13.1.8)." | `REPORT.vehicle_daily_usage.run` |
+| `vehicle_daily_usage_weight` | "Delivered kg per vehicle per day vs max_payload_kg — load-utilisation by weight (legacy 13.1.9)." | `REPORT.vehicle_daily_usage_weight.run` |
+| `vehicle_daily_usage_volume` | "Delivered m³ per vehicle per day vs max_volume_m3 — load-utilisation by volume (legacy 13.1.10)." | `REPORT.vehicle_daily_usage_volume.run` |
 
 ### ESG / Sustainability
 

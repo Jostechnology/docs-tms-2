@@ -4,21 +4,21 @@
     "type": "split",
     "children": [
       {
-        "id": "dcdbe73cbab29135",
+        "id": "8721e1c970ca0ccb",
         "type": "tabs",
         "children": [
           {
-            "id": "3632103ecd5506e3",
+            "id": "e9cbfd0c607afcae",
             "type": "leaf",
             "state": {
               "type": "markdown",
               "state": {
-                "file": "01-Architecture/Event-Backbone/Event Backbone — Overview.md",
+                "file": "03-Design-Decisions/ADR-126 — Two Cost-Per-Km Bases: Recovery Rate and True Unit Cost.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "Event Backbone — Overview"
+              "title": "ADR-126 — Two Cost-Per-Km Bases: Recovery Rate and True Unit Cost"
             }
           }
         ]
@@ -184,43 +184,43 @@
       "obsidian-excalidraw-plugin:New drawing": false
     }
   },
-  "active": "3632103ecd5506e3",
+  "active": "e9cbfd0c607afcae",
   "lastOpenFiles": [
-    "01-Architecture/Notification-Service/Notification & Tracking Service — Handoff.md",
-    "01-Architecture/VRP/VRP — Overview.md",
-    "01-Architecture/Maintenance/Vehicle Maintenance — Overview.md",
-    "01-Architecture/Event-Backbone/Event Backbone — Overview.md",
-    "01-Architecture/Event-Backbone",
-    "03-Design-Decisions/ADR-091 — In-App Notification System for TMS Users (Web and Mobile).md",
-    "03-Design-Decisions/ADR-086 — GPS Map Matching, Routing-Engine Abstraction, and GPS Storage Interface.md",
-    "03-Design-Decisions/ADR-089 — Domain Event Backbone and Outbound Notification Boundary.md",
-    "03-Design-Decisions/ADR-090 — Unspecified-Vehicle Work Orders — Typed Tractor Slot and Deferred Vehicle Binding.md",
-    "02-Domain-Concepts/Spare Part.md",
-    "02-Domain-Concepts/Spare Part Detail.md",
-    "03-Design-Decisions/ADR-087 — TMS Scope and Non-Goals.md",
-    "03-Design-Decisions/ADR-088 — Driver Device Visibility and PIN-on-Open.md",
+    "03-Design-Decisions/ADR-125 — Two-View Trip Cost in the Pricing Console (LSP Round-Trip vs Customer Lane).md",
+    "03-Design-Decisions/ADR-126 — Two Cost-Per-Km Bases: Recovery Rate and True Unit Cost.md",
     "04-Data-Models/Model — Cost System.md",
-    "01-Architecture/Billing/AR — Customer Invoicing.md",
-    "01-Architecture/Billing/AP — Subcontractor Payable.md",
-    "02-Domain-Concepts/Credit Note.md",
-    "05-Module-Integrations/Integration — Vehicle Maintenance × Cost Ledger.md",
-    "02-Domain-Concepts/PM Item Vehicle Type.md",
-    "02-Domain-Concepts/Picking Request.md",
-    "02-Domain-Concepts/Payment.md",
-    "03-Design-Decisions/ADR-080 — Central Log Identity — service is Project, component is Process.md",
-    "03-Design-Decisions/ADR-081 — Line Sequence Numbers for Human-Readable Line Codes.md",
-    "03-Design-Decisions/ADR-082 — Weight Volume Units, Capacity Resolution, and VRP Solver Scaling.md",
-    "03-Design-Decisions/ADR-085 — Pricing Calculator Suite — Suggested Price, Simulators, and Persisted Rate Cards.md",
-    "03-Design-Decisions/ADR-083 — Async VRP Planning via Job Queue.md",
+    "03-Design-Decisions/ADR-127 — Odometer Correction Propagates to Cost; Pre-Edit Impact Preview.md",
+    "00-Systems/Unplanned Topics and Remaining Decisions.md",
+    "03-Design-Decisions/ADR-126 — Cost-Per-Km and km-per-Litre Denominators Move to True Odometer Distance.md",
+    "03-Design-Decisions/ADR-124 — Customer Tracking Link (Scoped Public Read over a Frozen Order Set).md",
+    "03-Design-Decisions/ADR-119 — Own-Fleet Yards and Vehicle Home-Yard Assignment.md.tmp.75934.0fee4078b7a4",
     "01-Architecture/Pricing-Console/Pricing Console — Overview.md",
+    "01-Architecture/Order-Mgmt/Order Management — Overview.md",
+    "01-Architecture/Order-Mgmt/Scenarios — Order to Invoice.md",
+    "01-Architecture/Notification-Service/Notification & Tracking Service — Handoff.md",
+    "01-Architecture/Event-Backbone/Event Backbone — Overview.md",
+    "01-Architecture/Work-Order/Work Order — Overview.md",
+    "01-Architecture/About TMS MCP.md",
+    "03-Design-Decisions/ADR-123 — Configurable Burden Method (Declared Overhead Rate).md",
+    "03-Design-Decisions/ADR-122 — Fleet Fixed Cost Absorption and the Idle Gap.md",
+    "03-Design-Decisions/ADR-121 — Geocoding Tier Cascade with Thai Administrative Geo Dataset.md",
+    "03-Design-Decisions/ADR-119 — Own-Fleet Yards and Vehicle Home-Yard Assignment.md",
+    "03-Design-Decisions/ADR-120 — Create-Time Manual ActualCost for Dedicated Trips.md",
+    "02-Domain-Concepts/Yard.md",
+    "03-Design-Decisions/ADR-118 — ActualCost Creation Methods and Re-Derivation.md",
+    "03-Design-Decisions/ADR-119 — Create-Time Manual ActualCost for Dedicated Trips.md",
+    "03-Design-Decisions/ADR-117 — Unit Registry (Verified Units, Not UoM).md",
+    "03-Design-Decisions/ADR-114 — Dual-Locale Message Layer (Thai user text, English logs).md",
+    "02-Domain-Concepts/Actual Cost.md.tmp.58842.78a66a142df3",
+    "02-Domain-Concepts/Actual Cost Fuel Entry.md",
+    "02-Domain-Concepts/Unit.md",
+    "02-Domain-Concepts/Supplier Site.md.tmp.37512.20f387561dbf",
+    "04-Data-Models/Model — Order to Work Order Chain.md.tmp.87554.900282bd899c",
+    "06-HandOffs",
+    "03-Design-Decisions/ADR-100 — Stop Lifecycle Timestamps and Detention Cost.md.tmp.35592.ea5df86b83d8",
+    "01-Architecture/Event-Backbone",
     "01-Architecture/Notification-Service",
     "03-Design-Decisions/ADR-077 — Driver Mobile Login in SaaS.md.tmp.57042.bd4f48b14bbd",
-    "02-Domain-Concepts/Stock Movement.md.tmp.27553.8a0c966b233e",
-    "03-Design-Decisions/ADR-074 — Cost and Pricing Permission Modules.md.tmp.75462.ddb73c35445c",
-    "01-Architecture/Pricing-Console",
-    "01-Architecture/Reports/Report — Vehicle Fuel Consumption.md.tmp.45695.6318aaab49f8",
-    "01-Architecture/Reports/Report — Vehicle P&L.md.tmp.45695.1c967f4e6ff1",
-    "01-Architecture/Reports",
-    "01-Architecture/Billing"
+    "02-Domain-Concepts/Stock Movement.md.tmp.27553.8a0c966b233e"
   ]
 }

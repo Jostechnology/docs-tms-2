@@ -86,14 +86,16 @@ Failure during cost-rule creation rolls back every document in the file along wi
 
 ### Tire exception
 
-Per [[ADR-037]] tires are SpareParts and per [[ADR-053]] every Tire is born `NEW` at a SparePart goods receipt. The `tire` import adapter is a **documented exception**: it inserts Tire rows directly, leaving `source_spare_part_detail_id` NULL. The NULL link is the marker that a row originated from migration rather than goods receipt.
+Per [[ADR-037]] tires are SpareParts and per [[ADR-053]] every Tire is born `NEW` at a SparePart goods receipt. The `tire` import adapter is a **documented exception**: it inserts Tire rows directly. The adapter stamps **`origin = imported`** ([[ADR-110]]) — that is the authoritative marker of migration origin. `source_spare_part_detail_id` also stays NULL, but NULL is a legacy/best-effort cue only ([[ADR-110]] retired it as a discriminator, since `ondelete=SET NULL` can null a genuine goods-receipt tire); `origin` is the source of truth.
 
 This exception exists for one reason: fresh-tenant fleet migration. A new tenant on-boarding TMS already has tires on vehicles — fabricating goods-receipt history just to satisfy the canonical path would create noise in the cost ledger and would not match the operator's reality.
 
 Constraints on the exception:
-- It does NOT extend to `TirePosition` (mount/unmount records). Operators capture current mounts via the maintenance UI after import.
+- **Imported tires load as unmounted stock only.** The importer opens no `TirePosition` and sets no cost-cycle economics, so a `status = mounted` row would be a *phantom mount* — mounted in name but invisible to trip-cost amortization ([[ADR-058]]) and the vehicle layout. The adapter therefore **rejects `status = mounted`** (rule 6 / `extra_row_errors`); operators load tires as `new`/`dismounted`/`retreaded` and mount them afterward via the maintenance UI, or onboard already-mounted tires per-vehicle via [[ADR-110]] provisioning (which does create positions + economics).
 - It does NOT create paired SparePartDetail rows. Importer accepts the gap.
-- Reports that filter Tire by `source_spare_part_detail_id IS NULL` will count migrated tires separately from goods-receipt tires; that is intentional and useful.
+- Reports separate migrated tires by `origin = imported` (was `source_spare_part_detail_id IS NULL`); intentional and useful.
+
+**Deferred enhancement — bulk mounted-fleet migration.** Migrating a large fleet's *mounted* tires one vehicle at a time through [[ADR-110]] provisioning is tedious. A future revision may add optional `vehicle_plate` + `position_index` (+ `remaining_life_km`, `cost`) columns to the tire adapter and open `TirePosition` rows with [[ADR-110]] opening-balance economics during import — i.e. the bulk sibling of per-vehicle provisioning, still stamping `origin = imported`. Not built here; the current contract is unmounted-stock-only.
 
 ### Insert-only policy
 
@@ -110,7 +112,7 @@ Rule set:
 3. **FK resolves** — `vehicle_type_code` exists in `VehicleType.code` → resolve to id; else error `"fk_not_found"` with the unresolved code and target entity.
 4. **Unique in file** — same `license_plate` on two rows → both rows error `"duplicate_in_file"`, each citing the other row number.
 5. **Unique in DB** — `license_plate` already in `Vehicle` → error `"duplicate_in_db"`.
-6. **Adapter-specific** — anything the entity needs beyond the generic set (e.g., `EmployeeLicense.expires_at > issued_at`).
+6. **Adapter-specific** — anything the entity needs beyond the generic set (e.g., `EmployeeLicense.expires_at > issued_at`; `tire` rejecting `status = mounted`). Implemented via the adapter's `extra_row_errors(coerced_row) -> [th_message]` hook, which the engine runs per row after coercion so its messages accumulate with the generic set.
 
 ### Error envelope
 
@@ -181,5 +183,6 @@ There is no schema-driven form: the upload UI is the same shape for every entity
 - [[ADR-013 — Driver as Cost Entity, Not Employee]] — operator vocabulary "Employee" maps to the Driver model; the `driver` and `driver_license` adapters are labelled พนักงาน to match operator language.
 - [[ADR-042 — Vehicle Document Auto-Creates CostRule]] — the source of the `vehicle_document` adapter's `commit_rows` override.
 - [[ADR-037 — Tire as Spare Part with Operational Asset Extension]] and [[ADR-053]] — the canonical Tire lifecycle the `tire` adapter intentionally bypasses; see "Tire exception" above.
+- [[ADR-110 — Vehicle-Supplied Tires Carry Zero Cost Basis]] — defines `Tire.origin` (the `imported` value the tire adapter stamps) and the per-vehicle provisioning path for mounted tires; the importer stays unmounted-stock-only.
 - [[ADR-071 — Report Frontend Rendering Pattern]] — opposite design choice for the opposite problem; reports are bespoke per code, imports are generic across entities.
 - [[CLAUDE.md]] (BE, `tms-2/.claude/CLAUDE.md`) — Controller → Service → Repository layering, AppException hierarchy, audit mixin all apply to the import module without exception.

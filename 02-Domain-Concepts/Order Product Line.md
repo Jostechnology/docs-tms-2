@@ -28,24 +28,24 @@ An Order may carry zero or more Order Product Lines alongside zero or more [[Ord
 | `sku_code` | string(100)? | Source-system SKU. Free string, no FK. Optional. |
 | `name` | string(200) | Product display name. Required. |
 | `description` | text? | |
-| `unit` | string(50)? | "bottle", "kg", "pallet", "box", "piece" |
+| `unit` | string(50)? | "bottle", "kg", "pallet", "box", "piece". **Deliberately permissive** — any string accepted, never validated against the [[Unit]] registry (history/imports must not break); FE shows a non-blocking warning when it mismatches the customer catalog unit ([[ADR-117 — Unit Registry (Verified Units, Not UoM)|ADR-117]] §3–4) |
 | `qty` | decimal(12,3) | Quantity ordered |
 | `unit_price` | decimal(14,4) | Agreed price. Inline. Never mutated after creation. |
 | `discount` | decimal(5,4) | 0.00–1.00. Default 0. |
 | `total` | decimal(14,4) | `qty × unit_price × (1 − discount)`. Stored. |
 | `delivered_qty` | decimal(12,3)? | From POD at [[Work Order Stop]]. NULL until delivery. |
 | `status` | enum | `pending` → `delivered` \| `partially_delivered` \| `cancelled` |
-| `cogs_unit_price` | decimal(14,4)? | Weighted-avg planned COGS per unit across child [[Sourcing Allocation]]s. Summary cache; truth lives on the allocations. NULL when no allocations exist. Added by [[ADR-075]]. |
-| `supplier_id` | integer FK? | Primary [[Supplier]] when allocations all share one. NULL for multi-supplier orders — read SourcingAllocations directly. Added by [[ADR-075]]. |
+| `cogs_unit_price` | decimal(14,4)? | COGS per unit. **Dual semantics by parent `Order.product_mode`:** in `sourced` mode = weighted-avg planned COGS **derived** from child [[Sourcing Allocation]]s (summary cache; truth on the allocations). In `record_only` mode = **directly entered** cost (manual or 3rd-party import) and is itself the truth. NULL when neither set. Added by [[ADR-075]]; dual semantics by [[ADR-092]]. |
+| `supplier_id` | integer FK? | Primary [[Supplier]] when allocations all share one. NULL for multi-supplier orders — read SourcingAllocations directly. Always NULL in `record_only` mode (no vendor entity). Added by [[ADR-075]]. |
 | `invoice_mode` | enum | `itemised` (default) / `all_in`. Controls invoice render: itemised shows goods + transport separately; all_in folds delivery into product price and suppresses standalone transport lines that serve this line. Added by [[ADR-075]]. |
 
 ## How product fields are populated
 
 **Manual order (operator uses UI):**
-Operator may optionally select from [[Product]] catalog → catalog values prefill `sku_code`, `name`, `unit`, and `unit_price` (from [[Customer Product Price]] or `Product.default_unit_price`). Operator can override any field before saving. After save, the line is independent of the catalog.
+Operator may optionally select from [[Product]] catalog → catalog values prefill `sku_code`, `name`, `unit`, and `unit_price` (from the customer's [[Customer Product]] row by `(customer, sku_code)` match, else `Product.base_sales_unit`/`base_sales_price` (renamed from `default_unit_price` by ADR-117 §5) — auto-fill only per [[ADR-116 — Product Price Catalogs for Auto-Fill (Supplier and Customer)|ADR-116]]). Operator can override any field before saving. After save, the line is independent of the catalog.
 
 **Third-party import:**
-External system sends `{sku_code, name, unit, qty, unit_price, ...}` directly. No catalog lookup needed. Line is created as-is.
+External system sends `{sku_code, name, unit, qty, unit_price, ...}` directly. No catalog lookup needed. Line is created as-is. In `record_only` orders ([[ADR-092]]) the import also sends `cogs_unit_price` (the cost from the upstream ERP); on order confirm a `product_cogs` [[Cost Event]] is emitted from it directly — no sourcing flow required.
 
 Both paths produce the same self-contained row.
 
@@ -88,8 +88,8 @@ Applied independently of transport invoice policy ([[ADR-011 — Partial Invoice
 Order Product Line → Order (commercial)
                   → Order Location? (delivery stop)
                     → Work Order Stop (execution + POD)
-                  → Sourcing Allocation[] (how it's fulfilled — ADR-075)
-                    → Supplier Site / Product Stock
+                  → Sourcing Allocation[] (how it's fulfilled — ADR-075, spot-only per ADR-115)
+                    → Supplier Site
                     → procurement-pickup Order Location → Work Order Stop
 sku_code           → source system reference (no FK)
 ```
@@ -102,7 +102,8 @@ sku_code           → source system reference (no FK)
 - [[Work Order Stop]] — reads manifest via order_location_id, records delivered_qty
 - [[Sourcing Allocation]] — child fulfilment decisions (ADR-075)
 - [[Product]] — optional catalog source for field prefill
-- [[Customer Product Price]] — optional price prefill source
+- [[Customer Product]] — optional price prefill source ([[ADR-116 — Product Price Catalogs for Auto-Fill (Supplier and Customer)|ADR-116]])
 - [[ADR-009 — OrderLocation as Snapshot of CustomerLocation]]
 - [[ADR-049 — Product Sales Extension (Model B)]]
 - [[ADR-075 — Product Sourcing, Inventory, COGS, and Invoice Presentation]]
+- [[ADR-092 — Record-Only Product Mode (Order-Level COGS Without Sourcing)]] — raw COGS on this line, no sourcing

@@ -22,18 +22,18 @@ Both classes write to the **same outbox** and share **one delivery path**. The s
 ```mermaid
 flowchart LR
   subgraph PROD["Producers (inside TMS)"]
-    spine["Order → WorkOrder spine\n(transition events)"]
-    assign["_assign_driver()\n(wo.assigned)"]
-    eval["eta-worker / projection evaluator\n(projection events)"]
+    spine["Order → WorkOrder spine<br/>(transition events)"]
+    assign["_assign_driver()<br/>(wo.assigned)"]
+    eval["eta-worker / projection evaluator<br/>(projection events)"]
   end
 
-  outbox[("t_outbound_event\n(transactional outbox)")]
-  relay["relay worker\n(tms-2-dispatcher)\ndispatch by target"]
+  outbox[("t_outbound_event<br/>(transactional outbox)")]
+  relay["relay worker<br/>(tms-2-dispatcher)<br/>dispatch by target"]
 
   subgraph CONS["Consumers (each decides independently)"]
-    notif["Internal notification consumer\n(in-process, ADR-091)"]
-    line["External LINE consumer\n(sibling service, HTTP)"]
-    subn["Subscription /internal\n(quota, etc.)"]
+    notif["Internal notification consumer<br/>(in-process, ADR-091)"]
+    line["External LINE consumer<br/>(sibling service, HTTP)"]
+    subn["Subscription /internal<br/>(quota, etc.)"]
   end
 
   spine -->|"same txn"| outbox
@@ -62,23 +62,23 @@ This is the most instructive event because it has the **most actors** and shows 
 
 ```mermaid
 flowchart TD
-  gps["GPS service\n(sensor: latest position)"]
-  routing["Routing engine\n(ORS / OSRM: leg durations)"]
-  eval["eta-worker\nper tenant, per active WO:\ncompute ETA vs promised window"]
+  gps["GPS service<br/>(sensor: latest position)"]
+  routing["Routing engine<br/>(ORS / OSRM: leg durations)"]
+  eval["eta-worker<br/>per tenant, per active WO:<br/>compute ETA vs promised window"]
 
-  redis[("Redis\neta:{group}:{wo}\nlive blob, TTL")]
-  outbox[("outbox\neta.slipped")]
+  redis[("Redis<br/>eta:{group}:{wo}<br/>live blob, TTL")]
+  outbox[("outbox<br/>eta.slipped")]
   relay["relay worker"]
 
-  board["GET /fleet/live\n(control-tower board)"]
+  board["GET /fleet/live<br/>(control-tower board)"]
   notif["Internal notif consumer"]
   line["LINE consumer"]
 
-  tnotif[("t_notification\nrows + FCM")]
+  tnotif[("t_notification<br/>rows + FCM")]
   provider["central LINE provider"]
 
-  dispatcher(["Dispatcher / planner\n(CONTROL_TOWER.view)"])
-  consignee(["Consignee / shipper\n(linked on LINE)"])
+  dispatcher(["Dispatcher / planner<br/>(CONTROL_TOWER.view)"])
+  consignee(["Consignee / shipper<br/>(linked on LINE)"])
 
   gps --> eval
   routing --> eval
@@ -128,6 +128,37 @@ Reading it:
 
 The dispatcher being reached **two ways** is deliberate, not redundant: the board answers "what's happening" when you look; the notification answers "something needs you" when you're not looking. Same projection, two surfaces — see [[ADR-091 — In-App Notification System for TMS Users (Web and Mobile)]].
 
+### Inside the internal consumer: how the push reaches the device (FCM)
+
+The `notif → t_notification → push (FCM) + box → dispatcher` edge above is one collapsed arrow. Expanded, it is **two parallel outputs of one step** — a durable row *and* a best-effort push. **FCM is push, not poll; nothing ever polls `t_notification` to send.** Full detail in [[ADR-091 — In-App Notification System for TMS Users (Web and Mobile)]] (Delivery mechanics); the map version:
+
+```mermaid
+sequenceDiagram
+  participant N as Internal notif consumer
+  participant DB as t_notification (MySQL)
+  participant Q as RQ push queue
+  participant W as RQ worker
+  participant PD as t_push_device
+  participant FCM as FCM (Google)
+  participant D as Device (web SW / mobile)
+
+  N->>DB: bulk-insert rows + commit (durable truth)
+  N->>Q: enqueue send_push (no inline FCM — relay never blocks)
+  W->>PD: load active fcm_tokens
+  W->>FCM: firebase-admin send_each_for_multicast (≤500/batch)
+  FCM->>D: OS toast (tab-closed / app-killed)
+  W->>PD: mark Invalid/NotRegistered tokens inactive
+  D->>DB: tap toast → GET /notifications (detail + mark read)
+```
+
+Three things this shows that matter at the system level:
+
+- **The row is written first and committed**, then the push is *enqueued* (onto the existing RQ, no dedicated FCM worker). The durable fact never depends on the push succeeding.
+- **The payload is thin** — title, body, `notification_id`, deep-link IDs. The toast is the tap on the shoulder; the app fetches detail from the box afterwards. FCM is not a data channel.
+- **Reliability is structural, not transport-based** — if Google drops a push, the row is already in the box and the client's next unread-count poll surfaces it. This is the fix for the old WebPush-only unreliability, and it is *consumer-local*: the backbone delivered the event durably; how a consumer then reaches its end-user (FCM here, the central provider for LINE) is the consumer's own concern.
+
+The **external LINE consumer** has the analogous last leg — it resolves a linked recipient and pushes through the central LINE provider instead of FCM. Same shape (event in → resolve recipient → push out over a best-effort channel), different channel.
+
 ## Which events become notifications?
 
 Most events are consumed for *something*, but not all become user notifications. "Notification" is one consumer's reaction among several.
@@ -153,10 +184,10 @@ The design is broker-swappable on purpose. ADR-089's durable asset is the **even
 flowchart LR
   subgraph TODAY["Today"]
     o1[("outbox")]
-    r1["relay worker\n(does the fan-out itself)"]
-    c1["notif consumer\n(in-process)"]
-    c2["LINE consumer\n(HTTP)"]
-    c3["Subscription\n(HTTP)"]
+    r1["relay worker<br/>(does the fan-out itself)"]
+    c1["notif consumer<br/>(in-process)"]
+    c2["LINE consumer<br/>(HTTP)"]
+    c3["Subscription<br/>(HTTP)"]
     o1 --> r1
     r1 --> c1
     r1 -.-> c2
@@ -164,13 +195,13 @@ flowchart LR
   end
 
   subgraph LATER["With Kafka"]
-    o2[("outbox\n(still the reliable on-ramp)")]
-    pub["relay → publish to topic\n(or CDC / Debezium)"]
-    topic{{"Kafka topic(s)\nwo.* / stop.* / eta.*"}}
-    k1["notif consumer\n(Kafka consumer group)"]
-    k2["LINE consumer\n(subscribes)"]
-    k3["Subscription\n(subscribes)"]
-    k4["external company\n(subscribes)"]
+    o2[("outbox<br/>(still the reliable on-ramp)")]
+    pub["relay → publish to topic<br/>(or CDC / Debezium)"]
+    topic{{"Kafka topic(s)<br/>wo.* / stop.* / eta.*"}}
+    k1["notif consumer<br/>(Kafka consumer group)"]
+    k2["LINE consumer<br/>(subscribes)"]
+    k3["Subscription<br/>(subscribes)"]
+    k4["external company<br/>(subscribes)"]
     o2 --> pub --> topic
     topic --> k1
     topic --> k2

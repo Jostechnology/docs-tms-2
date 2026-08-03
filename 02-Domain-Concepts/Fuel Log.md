@@ -21,6 +21,7 @@ Fuel Logs are tied to **vehicles only**, not Work Orders. A driver may refuel be
 | `odometer_km` | decimal? | Vehicle odometer at the time of refill. Nullable — operator may forget. Required input for [[Actual Cost]] cron eligibility per [[ADR-043]]. |
 | `liters` | decimal | Volume |
 | `amount_thb` | decimal | Total paid |
+| `full_tank` | boolean | True if this refill filled the tank to full. NOT NULL, default true. Per [[ADR-097 — Full-to-Full Fuel Interval for ActualCost]] the full-tank refills are the brim-to-brim boundaries the ActualCost interval anchors on; partials only add litres inside an interval. |
 | `station_name` | string | Free-text station / location |
 | `photo_url` | string | Receipt photo, optional |
 | `payment_method` | enum | `cash` / `company_card` / `voucher` / `other` — informational only |
@@ -57,20 +58,25 @@ Edits and deletions of a Fuel Log must produce a corresponding reversal Cost Eve
 
 ## Role in Actual Cost
 
-Two FuelLog rows that bracket a [[Work Order]] (most recent before `driving_started_at`, earliest after `work_ended_at`) are the input to [[Actual Cost]] generation. Per [[ADR-043 — ActualCost Cron Overrides wo.cost with Fuel-Derived Cost]] the cron uses:
+Two **full-tank** FuelLog rows that bracket a [[Work Order]] (most recent full-tank before `driving_started_at` = F1, earliest full-tank after `work_ended_at` = F2) are the input to [[Actual Cost]] generation. Per [[ADR-097 — Full-to-Full Fuel Interval for ActualCost]] (amending [[ADR-043 — ActualCost Cron Overrides wo.cost with Fuel-Derived Cost]]) the cron sums litres across the whole interval `(F1, F2]` — intermediate partial refills included:
 
 ```
-fuel_efficiency_kmpl = (F2.odometer_km - F1.odometer_km) / F2.liters
-avg_price_per_liter  = F2.amount_thb / F2.liters
+interval_liters       = Σ liters over active FuelLogs in (F1, F2]
+interval_amount_thb   = Σ amount_thb over the same
+fuel_efficiency_kmpl  = (F2.odometer_km − F1.odometer_km) / interval_liters
+avg_price_per_liter   = interval_amount_thb / interval_liters
 ```
 
-Both bracket rows must have `odometer_km` populated; otherwise the WO is skipped this pass and re-evaluated when the field is filled in. The "topped-up" assumption is operator discipline — partial refills produce wrong fuel-efficiency figures and wrong ActualCost.
+> **Not the only fuel input to [[Actual Cost]].** Per [[ADR-118 — ActualCost Creation Methods and Re-Derivation]] a snapshot may instead use `method = manual_kmpl` (operator-supplied rate) or `method = fuel_entries` ([[Actual Cost Fuel Entry]] rows the operator typed). Those entries are **not** Fuel Logs — they emit no [[Cost Event]], never touch [[Cost Per Km]], and never appear in fuel-consumption reports. Vehicle- and fleet-scope litres come from Fuel Log and only from Fuel Log.
+
+The rate distance is the **interval span** `F2.odo − F1.odo`, never the WO's own distance — both numerator and denominator cover the same span, so efficiency stays a true km/L even when F2 is days out. Only F1 and F2 need `odometer_km` and `full_tank = true`; intermediate refills need neither. A WO with no full-tank refill on a side is skipped this pass and re-evaluated when one is logged.
 
 ## Related
 
 - [[Driver]] — submitter
 - [[Cost Event]]
 - [[Actual Cost]]
+- [[Actual Cost Fuel Entry]] — lookalike rows that are deliberately **outside** this ledger
 - [[Integration — Fuel Log × Cost Ledger]]
 - [[ADR-001 — Close and Replace, Never Mutate]]
 - [[ADR-043 — ActualCost Cron Overrides wo.cost with Fuel-Derived Cost]]

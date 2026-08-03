@@ -6,13 +6,16 @@
 
 ## Purpose
 
-Finance and pricing need a fully-loaded per-WO view to answer:
+Finance and pricing need an overhead-loaded per-WO view to answer:
 
 - "If we layer overhead on top of direct cost, is this WO still profitable?"
 - "What price floor would cover both direct and proportional overhead for a route of this size?"
 - "Which customers/routes are underwater after overhead, even if they look fine on direct margin?"
 
 The system **does not** allocate overhead to `work_order.cost` ([[ADR-013 — Driver as Cost Entity, Not Employee]], [[Monthly Operational Cost]]). The previous system did so via prev-month revenue-weighted vehicle-type allocation; rejected as dishonest (see [[ADR-069]] context for the full rationale). This report is the substitute — overhead is "applied" at the report level via a transparent multiplier, audited per run, never persisted.
+
+> [!warning] "Burdened" means overhead-loaded, not fully loaded.
+> `burdened_cost` absorbs the [[Monthly Operational Cost]] pot only — `entity_type ∈ {user, facility}`. **Vehicle fixed cost on days a vehicle did not run is in neither `direct_cost` nor `overhead_share`**, so no row here is a complete cost of ownership. That remainder is measured and reported separately per [[ADR-122 — Fleet Fixed Cost Absorption and the Idle Gap]] and must never be folded into this report's totals — allocating it here would charge idle cost to the trips that did run. Treat `burdened_margin` as a floor test against overhead, not as a full absorption P&L.
 
 ## Definition Metadata
 
@@ -50,9 +53,15 @@ Permission scope is finance-only by default — the report exposes overhead allo
 
 ## The Multiplier Formula
 
+Per [[ADR-123 — Configurable Burden Method (Declared Overhead Rate)]] the burden is **resolved per vehicle type**, not fixed fleet-wide. Each row calls `burden_config_service.resolve_burden(wo.vehicle_type_id, multiplier_window)`, which returns `{method, rate, source}` and falls back to the computed multiplier when the tenant has declared nothing (the default — behaviour below is unchanged for those tenants).
+
+**Method `computed`** (default) — the historical fleet-wide multiplier:
+
 ```
 burden_uplift = monthly_operational_cost(multiplier_window)
               / direct_cost_total(multiplier_window)
+
+overhead_share = wo.cost × burden_uplift
 ```
 
 Where:
@@ -60,13 +69,23 @@ Where:
 - `monthly_operational_cost(window)` — sum of overhead in the window, computed per [[Monthly Operational Cost]] (fixed_time CostRules + one_off CostEvents on `entity_type ∈ {user, facility}`). Negative events (refunds, payouts) net out.
 - `direct_cost_total(window)` — Σ `work_order.cost` for all WOs with `driving_started_at` in the window. This is the same `wo.cost` field updated by ADR-043 fuel-derived overrides where applicable; the report uses whatever is current, not historical compute paths.
 
-Then per WO:
+**Declared methods** — the customer's own operating-cost rate, resolved per vehicle type (per-type override → tenant default):
 
 ```
-overhead_share = wo.cost × burden_uplift
-burdened_cost  = wo.cost + overhead_share
-              = wo.cost × (1 + burden_uplift)
+percent_of_direct   overhead_share = wo.cost × rate          (rate a fraction, e.g. 0.15)
+flat_per_trip       overhead_share = rate                    (baht per WO)
+flat_per_km         overhead_share = rate × wo.distance_km   (baht per actual km)
 ```
+
+`flat_per_km` uses `wo.total_distance_actual_km`; a WO with NULL/0 actual distance takes a 0 burden and is noted on the row, never dropped. The overhead pot / `burden_uplift` is not consulted for declared methods.
+
+Then, in every method:
+
+```
+burdened_cost = wo.cost + overhead_share
+```
+
+Each row carries `burden_method` and `burden_source` (`vehicle_type` | `tenant` | `computed`) so the reader sees which rule produced its burden. When any declared rate is active the run footer lists the **method per vehicle type**; when every type resolves to `computed`, the footer shows the single fleet `burden_uplift` line exactly as before.
 
 Contribution margin and burdened margin both reference [[Integration — Order × Work Order]] `wo.display_revenue` (= Σ `order_location.allocated_share` for completed drops):
 
@@ -77,7 +96,11 @@ burdened_margin     = wo.display_revenue − burdened_cost
 
 ## Edge Cases
 
-**Multiplier window has zero direct cost** (e.g., new company, fleet was idle). Division by zero. The report fails with `ValidationError`: `"Cannot compute burden multiplier: direct cost in {window} is zero. Pick a window with active operations."` No silent fallback to 0% or 100% — both are wrong.
+**Multiplier window has zero direct cost** (e.g., new company, fleet was idle). Division by zero **for the `computed` method only**. The report fails with `ValidationError`: `"Cannot compute burden multiplier: direct cost in {window} is zero. Pick a window with active operations."` No silent fallback to 0% or 100% — both are wrong. Declared methods (`percent_of_direct`, `flat_*`) do not divide by the window's direct total, so a tenant running declared burden is unaffected — if every resolved row uses a declared method, the report runs even with zero window direct cost.
+
+**Declared rate configured but the vehicle type is unknown / NULL on a row** (e.g., a sub-contracted leg with no own-fleet vehicle type). Resolution falls through per-type → tenant default → `computed`. If the tenant default is itself declared, that rate applies; otherwise the row uses the computed multiplier. The row's `burden_source` records which path won so the mix is auditable.
+
+**Mixed methods in one run** (some types declared, others computed). Supported — each row resolves independently. The footer lists every distinct `(vehicle_type → method, rate)` pairing rather than a single uplift, and the summary XLSX sheet gains a "Burden method by type" block.
 
 **Multiplier window has zero overhead** (overhead bucket is empty). Multiplier = 0; `burdened_cost == direct_cost` for every row. The report runs and labels the uplift as `0.0%`. Footer flags `"No overhead recorded in {window}; burdened cost equals direct cost."`
 
@@ -86,6 +109,8 @@ burdened_margin     = wo.display_revenue − burdened_cost
 **WO with `display_revenue = 0`** (e.g., subcontractor leg billed at the order level only, allocated_share = 0 per [[ADR-039 — VRP Pickup Split via OrderLocation Children]]). The row is included; contribution and burdened margins are negative by the full cost amount. Footer notes count of zero-revenue rows.
 
 **WO with `wo.cost = 0`** (open WO with no actuals yet, and `include_open=true`). Row included but `overhead_share = 0`, `burdened_cost = 0`. Footnote on the row: `"Direct cost not yet computed."`
+
+**Components disagree with `direct_cost` on the same row.** `direct_cost` reads the persisted `work_order.cost`; the six components come from `resolve_wo_component_splits`, which *recomputes*. Where the persisted value is stale — most commonly the multi-trip-day fixed-share defect in the [[ADR-056 — Fixed Cost Amortization Mode per Vehicle Type]] amendment — the two disagree. The report compares `Σ components` against `direct_cost` per row and emits a row note past a tolerance rather than silently presenting both. This guard doubles as the acceptance check for that fix.
 
 **`multiplier_window=closed_month` when no month has fully closed yet.** Rejected with `ValidationError`. Use `trailing_3mo` once any month closes; until then, only the operations view is available.
 
@@ -106,10 +131,15 @@ Each row represents one WO:
 | `distance_km` | decimal | `work_order.actual_distance_km` |
 | `customer_name` | string | `customer.name` (joined via Order) |
 | `direct_cost` | decimal | `work_order.cost` |
+| `vehicle_ownership` | string | `vehicle.ownership` — sub-contracted rows carry `events_cost` only per [[ADR-029]] |
+| `fuel_cost`, `fixed_cost_share`, `tire_cost`, `maintenance_cost`, `driver_cost`, `events_cost` | decimal | Six-component split of `direct_cost` via `resolve_wo_component_splits` — the ACTIVE [[Actual Cost]] snapshot when one exists, else the [[ADR-023]] CPK recompute. All null for open WOs (no finalised direct cost to split) |
+| `cost_is_actual` | bool | `true` = measured ActualCost snapshot, `false` = CPK estimate, `null` = open WO. Lets the FE badge each row's source |
 | `revenue` | decimal | `work_order.display_revenue` |
 | `contribution_margin` | decimal | `revenue − direct_cost` |
 | `contribution_margin_pct` | decimal | `contribution_margin / revenue` (null when revenue is 0) |
-| `overhead_share` | decimal | `direct_cost × burden_uplift` |
+| `overhead_share` | decimal | Per the row's resolved method ([[ADR-123]]): `direct_cost × burden_uplift` (computed), `direct_cost × rate` (percent), `rate` (flat_per_trip), or `rate × distance_km` (flat_per_km) |
+| `burden_method` | string | `computed` \| `percent_of_direct` \| `flat_per_trip` \| `flat_per_km` — which method produced `overhead_share` |
+| `burden_source` | string | `vehicle_type` \| `tenant` \| `computed` — which rule the resolver matched |
 | `burdened_cost` | decimal | `direct_cost + overhead_share` |
 | `burdened_margin` | decimal | `revenue − burdened_cost` |
 | `burdened_margin_pct` | decimal | `burdened_margin / revenue` (null when revenue is 0) |
@@ -123,8 +153,9 @@ Run-level metadata (returned in `result_json` and printed as the XLSX summary sh
 | `multiplier_window_to` | Last date in the window |
 | `monthly_operational_cost_total` | Numerator |
 | `direct_cost_total_in_window` | Denominator |
-| `burden_uplift` | The ratio, as a decimal (e.g., `0.115`) |
+| `burden_uplift` | The `computed`-method ratio, as a decimal (e.g., `0.115`). Present whenever any row resolves to `computed`; null when every row uses a declared method |
 | `burden_uplift_pct` | Same, as a percentage (e.g., `"11.5%"`) — convenience for display |
+| `burden_methods_by_type` | Per [[ADR-123]]: list of `{vehicle_type, method, rate, source}` for each distinct type in the run. Populated whenever any declared rate is active; the "method per type" the footer prints |
 | `wo_count` | Number of rows in the report body |
 | `zero_revenue_wo_count` | Rows where `revenue = 0` |
 | `open_wo_count` | Rows where the WO is not yet `done` (only nonzero if `include_open=true`) |
@@ -200,17 +231,23 @@ The Python compose step then computes `burden_uplift = overhead_total / direct_c
 **XLSX**: Two-sheet workbook:
 
 - **Sheet 1 — "Burdened P&L"**: One row per WO. Header row frozen. Money columns formatted with thousand separators and two decimals. Margin % columns formatted as percentages. Negative margins highlighted (red text). Sorted by `driving_started_at`.
-- **Sheet 2 — "Summary"**: Run metadata table — multiplier window, totals, uplift %, WO counts, notes. Footer line: "Generated {timestamp} by {requested_by} from definition_version {n}. Multiplier rate {x}% applied at report time — not persisted to source data."
+- **Sheet 2 — "Summary"**: Run metadata table — multiplier window, totals, uplift %, WO counts, notes. When any declared rate is active ([[ADR-123]]) a **"Burden method by type"** block lists each `{vehicle_type, method, rate, source}`. Footer line: "Generated {timestamp} by {requested_by} from definition_version {n}. Burden applied at report time — not persisted to source data."
 
-The "not persisted to source data" line is mandatory in the XLSX footer. The report ships with overhead-applied numbers; the reader must be able to reconcile against operational reports and understand why the numbers differ.
+A second mandatory footer line states the scope of the burden. Its wording depends on the resolved method ([[ADR-123]]):
+
+- **All rows `computed`:** "Burden covers office and facility overhead only. Unabsorbed fleet fixed cost for this window is reported separately on the Operation Cost view and is not included in any figure above."
+- **Any declared method active:** "Burden applied per configured operating-cost rate by vehicle type (see method table). This is a declared rate, not the computed overhead pot; the overhead pot and idle-cost figures on the Operation Cost view are informational and do not feed these numbers."
+
+Both footer lines are mandatory. The report ships with overhead-applied numbers; the reader must be able to reconcile against operational reports, understand why the numbers differ, and not mistake `burdened_cost` for a full absorption figure.
 
 ## What This Report Does Not Do
 
 - **Does not write to `work_order.cost`.** Source data is unchanged by any number of runs.
 - **Does not store the multiplier anywhere outside `t_report_run`.** Each run captures its own multiplier; runs are independent.
-- **Does not allocate per-vehicle or per-customer.** The multiplier is fleet-wide. A more granular allocation would require an honest cost driver (controller hours per customer, etc.) — that is activity-based costing, intentionally out of scope.
+- **Does not allocate per-vehicle or per-customer.** The `computed` multiplier is fleet-wide; the declared methods ([[ADR-123]]) vary by **vehicle type**, which is a policy the customer sets, not a system-derived per-vehicle allocation. Deriving a per-vehicle or per-customer split from the pool would require an honest cost driver (controller hours per customer, etc.) — that is activity-based costing, intentionally out of scope. ([[ADR-106]]'s km-share is the one *derived* per-type lens, and it stays a labelled secondary view, never the P&L's burden.)
 - **Does not adjust dashboards.** The Work Order and Cost Ledger dashboards from [[ADR-062]] continue to show direct cost only.
 - **Does not feed the Finance / accounting export.** That export is governed by [[ADR-005 — Finance vs Operations Cost Views]] and presents overhead and per-WO cost as separate, disjoint views. A burdened P&L would double-count.
+- **Does not absorb idle fleet fixed cost.** Vehicle depreciation, insurance and tax on days a vehicle did not run are outside both `direct_cost` and `overhead_share`. They are reported as a standalone line per [[ADR-122 — Fleet Fixed Cost Absorption and the Idle Gap]], never allocated into a row here. A second uplift for them was considered and rejected — see that ADR's Alternatives.
 
 ## Related
 
@@ -225,3 +262,6 @@ The "not persisted to source data" line is mandatory in the XLSX footer. The rep
 - [[ADR-033 — Work Order Date Anchored on driving_started_at]] — the WO inclusion anchor
 - [[ADR-043 — ActualCost Cron Overrides wo.cost with Fuel-Derived Cost]] — `wo.cost` is read live; report respects current value
 - [[ADR-003 — Month-by-Month Proration]] — overhead proration rules
+- [[ADR-122 — Fleet Fixed Cost Absorption and the Idle Gap]] — what `burdened_cost` still does not cover, and why it stays out
+- [[ADR-056 — Fixed Cost Amortization Mode per Vehicle Type]] — the `fixed_cost_share` component; its amendment explains the components-vs-`direct_cost` drift the reconciliation guard catches
+- [[ADR-123 — Configurable Burden Method (Declared Overhead Rate)]] — makes the burden multiplier a per-type resolved method; `computed` is this report's original behaviour
