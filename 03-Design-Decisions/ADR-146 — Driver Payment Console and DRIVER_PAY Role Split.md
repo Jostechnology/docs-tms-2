@@ -36,7 +36,7 @@ The console's hand-off is `driver_payout_service.create_draft` — it creates a 
 ### Staged (later increments, not this build)
 
 - **Rate Matrix** — new fleet-wide `GET /api/driver_rates` (paginated, filtered); cells edit via the existing effective-dated create/close/replace. Scope note: payout compute still resolves DEFAULT scope only ([[ADR-141 — Driver Payout Line Taxonomy and Source Contract|ADR-141]] §1), so service/customer rows display but don't yet affect pay.
-- **Route Settings** — an all-pairs "matrix" endpoint so the grid isn't N calls; reuses the settings value-input.
+- **Route Settings** — *built (2026-10-11).* `GET /api/service_vehicle_settings/matrix?category=` returns every configured `(service, vehicle_type)` value row in one call (joined with service + vehicle-type names) for the grid; inline edits upsert via the existing `PUT`. The tenant pay-settings (`fuel_saving_*`, `driver_payout_period_*`) are edited in-console through **console-own `GET`/`PUT /api/driver_pay/tenant_settings[/<key>]`** routes, `DRIVER_PAY`-gated; the `PUT` is **category-guarded** (`update_driver_pay_setting` refuses any key whose category ≠ `driver_pay`, `AuthorizationError SETTING_NOT_DRIVER_PAY`) so `DRIVER_PAY.edit` is not a backdoor to all system settings. Consistent with own-routes — no `SYSTEM_SETTING` grant needed.
 - **Overview** — new aggregate + "attention" endpoints (routes missing `FUEL_USAGE`, drivers with no DEFAULT `per_km`, split/merge-excluded WOs, fuel outliers). Needs structured skip-reason codes out of `_compute_fuel_saving_lines` (today a free-text note). **Open:** the "fuel outlier" definition, and whether the bulk all-drivers period view computes previews live (N×) or reads persisted drafts.
 
 ## Consequences
