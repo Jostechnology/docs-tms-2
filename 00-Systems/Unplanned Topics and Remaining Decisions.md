@@ -42,6 +42,15 @@ No urgency; record only when business signals it.
 
 **Decision needed.** (a) Confirm the role split — rate/budget/adjustment *control* belongs to Transportation Head/planner; the DriverPayment page stays the accountant's settle-and-pay view. This implies a permission split (new module code(s)) between "control driver economics" and "run payout". (b) Scope of the console: system-wide rate matrix (bulk view/edit of what the Driver page does 1-by-1), per-`(service, vehicle_type)` settings editor (fed by settings categories, below), and a review surface for payout preview lines before issue. (c) Where it lives in nav and how it relates to the existing [[Pricing Console — Overview]] precedent. (d) **Tenant-level pay settings have no home in the mockup.** The console surfaces per-`(service, vehicle_type)` route settings ([[ADR-142]]) but not the *tenant-wide* [[System Setting]] knobs that drive driver pay: `fuel_saving_driver_share`, `fuel_saving_loss_mode` (+ reserved `fuel_saving_loss_percent` / `fuel_saving_loss_cap_thb`), and the payout period/งวด (below). The console needs a tenant-settings section fed by settings categories (`?category=driver_pay`), editing `t_tenant_setting` via `system_setting_service`. *Design in progress (UX mockup).*
 
+### Catalog ↔ vehicle-type pairing + quotation derive (ADR-147)
+
+> **Decided → [[ADR-147 — Catalog-Owned Service × Vehicle-Type Pairing]]** (2026-10-11), **not yet built** (docs only; build paused pending owner go-ahead). Adds a catalog-owned `m_service_vehicle_type` pairing table (a Service declares which vehicle types it serves); the [[ADR-142]] settings attach to those pairs; ownership splits by [[ADR-144]] category — catalog (`SERVICE`) owns pair creation + `route` settings (`DISTANCE`/`EXPECTED_TIME`), the Driver-Pay console (`DRIVER_PAY`) owns `driver_pay` settings (`FUEL_USAGE`) and only reads the pairs. Reverses [[ADR-021]]'s "vehicle_type off Service".
+
+**Still open / deferred:**
+- **Quotation auto-derive** — when a catalog is pulled into a quotation, auto-derive its vehicle-type list from the pairing (instead of re-declaring on `QuotationService`). Its own future ADR; until then the catalog pairing and the quoted lanes are declared independently and can disagree.
+- **OSRM route/distance for the catalog** — the console's fuel-usage section wants per-catalog route/distance, but the catalog doesn't run through OSRM and the pairing carries no distance (the `quoted_distance_km` that exists is a QuotationService quote figure). v1 is a stub; real routing distance waits on OSRM for the catalog.
+- **Customer-independent lane master** — Service is per-customer ([[ADR-020]]), so the same physical lane pairs once per customer-service. Deduplication deferred (inherited from [[ADR-142]]).
+
 ### Settings categories / tags
 
 > **Promoted → [[ADR-144 — Setting Categories]]** (2026-10-11). Single nullable `category` string on both catalogs, seeded from YAML, filterable via `?category=`. One category per setting (tags stay deferred below). Item kept for history.

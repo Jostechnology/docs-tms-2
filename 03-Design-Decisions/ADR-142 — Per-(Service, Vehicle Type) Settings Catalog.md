@@ -6,6 +6,8 @@
 
 Accepted. **Amends [[ADR-021 — QuotationService Keyed by Vehicle Type|ADR-021]] and [[ADR-020 — Service Is Per-Customer|ADR-020]]** — they keep vehicle-type *pricing* off the [[Service]] catalog; this ADR adds a sibling table of per-`(service, vehicle_type)` *operational settings* that **references** Service without living on it, so Service identity stays intact. Reuses the existing [[System Setting]] / [[Tenant Setting]] catalog-plus-value pattern at a new grain. First consumer: [[ADR-143 — Fuel-Saving Driver Incentive|ADR-143]].
 
+> **Amended by [[ADR-147 — Catalog-Owned Service × Vehicle-Type Pairing|ADR-147]]** — this ADR keyed settings by `(service, vehicle_type)` but left the *pairing itself* implicit (derivable only from QuotationService lanes). ADR-147 adds the catalog-owned `m_service_vehicle_type` pairing table as the explicit source of valid pairs these settings attach to, and splits setting ownership by [[ADR-144 — Setting Categories|category]] — the catalog (`SERVICE`) owns `route` settings (`DISTANCE`, `EXPECTED_TIME`), the Driver-Pay console (`DRIVER_PAY`) owns `driver_pay` settings (`FUEL_USAGE`).
+
 ## Context
 
 Some operational values genuinely vary by both the route and the vehicle class that runs it — a 40ft tractor and a 6-wheeler burn differently on the same lane, take different times, cover different distances. The first concrete need is an operator-entered **expected fuel usage** per `(route, vehicle_type)` for the fuel-saving incentive ([[ADR-143]]); more are anticipated (`DISTANCE`, `EXPECTED_TIME`, …). The operator wants to **type a value in**, not have the system compute it; a system estimate is at most a prefill helper.

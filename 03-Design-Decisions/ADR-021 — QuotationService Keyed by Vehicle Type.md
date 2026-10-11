@@ -7,6 +7,8 @@
 Accepted. Refines [[Quotation Service]] composite key.
 
 > **Amended by [[ADR-142 — Per-(Service, Vehicle Type) Settings Catalog|ADR-142]]** — this ADR keeps vehicle-type *pricing* off the Service catalog; ADR-142 narrows that to pricing only, allowing vehicle-type-keyed *operational settings* (e.g. `FUEL_USAGE`) on a dedicated `(service, vehicle_type)` table that references Service without polluting its identity.
+>
+> **Further amended by [[ADR-147 — Catalog-Owned Service × Vehicle-Type Pairing|ADR-147]]** — vehicle_type becomes a *catalog* property too: a `m_service_vehicle_type` pairing table lets a Service declare which vehicle types it serves (not only a QuotationService pricing dimension). QuotationService is unchanged; a future ADR wires the quotation to *derive* its vehicle-type list from the catalog pairing.
 
 ## Context
 
