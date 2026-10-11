@@ -6,6 +6,8 @@
 
 Accepted. Replaces the "global reusable Service template, shared across customers" framing in earlier drafts of [[Service]] and [[Order Management — Overview]].
 
+> **Amended by [[ADR-142 — Per-(Service, Vehicle Type) Settings Catalog|ADR-142]]** — per-`(service, vehicle_type)` *operational settings* may reference a Service via a dedicated sibling table. Service itself stays per-customer and vehicle-type-free; the per-customer duplication of physical-fact settings this implies is accepted there.
+
 ## Context
 
 The original design framed [[Service]] as a globally shared route template. Multiple customers would reference the same Service; price came from each customer's [[Quotation Service]] entry.

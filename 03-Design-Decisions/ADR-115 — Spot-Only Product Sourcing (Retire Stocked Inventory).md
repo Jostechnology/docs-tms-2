@@ -111,7 +111,7 @@ Operators buy and sell the same material in **different units**: sand is bought 
 
 - **Good:** The spot path — the only path anyone uses — sheds three tables, the shadow-receipt fiction, the `qty_on_hand` drift class of bugs, and the reconciliation job. What remains is exactly the data the business generates.
 - **Good:** The common case ("buy at site S, deliver to X") is captured in one act at order creation instead of a mandatory later planner session; the planner still owns re-planning.
-- **Good:** Special driver deals are recorded at the moment they are agreed (WO creation), so CostEvents are correct from WO close with no PATCH round-trip.
+- **Good:** Special driver deals are recorded at the moment they are agreed (WO creation), so `work_order.cost` (its `driver_cost` term) is correct from WO close with no PATCH round-trip. (Driver pay is never a CostEvent — it is the computed `driver_cost` component of `work_order.cost`; see [[ADR-141 — Driver Payout Line Taxonomy and Source Contract|ADR-141]].)
 - **Consequence (FE):** the order-detail page now reads `GET /api/orders/<id>/cost` and displays **product COGS separate from transport cost**, per [[ADR-094 — product_cogs Is Order Economics, Not WorkOrder Cost|ADR-094]]'s separation mandate.
 - **Tradeoff:** If a stocked-inventory operator ever materialises, L3 must be re-designed, not un-deleted — and ADR-075's own "Open" item (operator-owned yards would break `SupplierSite` semantics anyway) suggests a fresh design would be needed regardless. Accepted.
 - **Tradeoff:** Order-time sourcing snapshots a price days before pickup. Mitigated: the stop-completion actual always wins, and the allocation remains cancellable pre-execution.

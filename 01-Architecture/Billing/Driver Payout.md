@@ -2,7 +2,9 @@
 
 #module/billing #status/active
 
-> The payroll flow. Each pay period (typically a calendar month) generates one [[Driver Payout]] document per driver, summing salary share + per-trip / per-km earnings + adjustments. Settled by outbound [[Payment]]; corrections via adjustment lines on the next period.
+> The payroll flow. Each pay period (typically a calendar month) generates one [[Driver Payout]] document per driver, summing salary share + per-trip / per-stop / per-km earnings + adjustments. Settled by outbound [[Payment]]; corrections via adjustment lines on the next period.
+
+> **[[ADR-141 — Driver Payout Line Taxonomy and Source Contract|ADR-141]]** amends the line taxonomy: `per_stop` is now a first-class line type (previously accrued into `work_order.cost` but dropped at payout), amounts are signed by convention (negative = deduction), and ADR-141 §3 defines the contract for adding future typed earning/deduction sources (KPI, fuel-saving, …).
 
 ## Source contract
 
@@ -12,9 +14,12 @@ Driver Payout pulls from two existing sources:
 
 2. **Trip earnings** — [[Driver Rate]] rows for the driver, applied per WO they worked in the period. For each WO with this driver:
    - `per_trip` rate → 1× line for the WO
-   - `per_km` rate → `actual_distance_km × rate` line for the WO
+   - `per_stop` rate → one line per WO: `rate × (count of payable stops)`, payable = status ∈ {`DONE`, `FAILED`, `DONE_PARTIAL`} (ADR-141)
+   - `per_km` rate → `wo.total_distance_actual_km × rate` line for the WO
 
-Both are computed-on-read at draft creation. The per-WO numbers come from the same logic [[Cost Ledger — Overview]] uses for the driver_cost component of `WorkOrder.cost`. Driver Payout does not re-derive — it pulls the per-WO driver-cost components and snapshots them.
+   **Scope is DEFAULT only (v1).** The payout path resolves all three bases from [[Driver Rate]] at DEFAULT scope; it does not yet apply customer/service-scoped rates, and `per_km` uses the WO-total distance. So the payout reconciles with the `driver_cost` term of `work_order.cost` only for DEFAULT-scoped drivers — see [[ADR-141 — Driver Payout Line Taxonomy and Source Contract|ADR-141]] §1 limitation.
+
+Both are computed-on-read at draft creation. **Correction (ADR-141):** earlier wording here said the payout "does not re-derive — it snapshots the per-WO driver-cost components." In the current implementation the payout **does re-derive** trip pay from [[Driver Rate]] (DEFAULT scope) rather than reading `work_order.cost`, which is why scoped rates can diverge. The immutable snapshot is taken at *issue* (per [[ADR-051]]), not at compute.
 
 ## Eligibility
 

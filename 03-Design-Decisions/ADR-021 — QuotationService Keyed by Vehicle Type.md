@@ -6,6 +6,8 @@
 
 Accepted. Refines [[Quotation Service]] composite key.
 
+> **Amended by [[ADR-142 — Per-(Service, Vehicle Type) Settings Catalog|ADR-142]]** — this ADR keeps vehicle-type *pricing* off the Service catalog; ADR-142 narrows that to pricing only, allowing vehicle-type-keyed *operational settings* (e.g. `FUEL_USAGE`) on a dedicated `(service, vehicle_type)` table that references Service without polluting its identity.
+
 ## Context
 
 For a given customer Service, price typically depends on vehicle class — a 4-wheel run and a 10-wheel run on the same lane carry different rates because cost structures differ. The original [[Quotation Service]] PK was `(quotation_id, service_id)` — one row per Service per Quotation, single price.

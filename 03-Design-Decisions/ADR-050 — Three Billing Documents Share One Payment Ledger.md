@@ -6,6 +6,8 @@
 
 Accepted. AR ([[Customer Invoice]]), AP ([[Subcontractor Bill]]), and [[Driver Payout]] are three separate document tables, but they share a single `Payment` table that records the cash movement against any of them.
 
+> **Amended by [[ADR-141 — Driver Payout Line Taxonomy and Source Contract|ADR-141]]** — the `DriverPayoutLine` taxonomy gains `per_stop` and a stated contract for adding future typed earning/deduction sources. The line sketch below reflects the amendment.
+
 ## Context
 
 The platform needs to add a billing layer on top of the operational ledger. Three flows must be supported:
@@ -62,7 +64,7 @@ line_id PK                        line_id PK                       line_id PK
 customer_invoice_id FK            subcontractor_bill_id FK         driver_payout_id FK
 order_id FK → m_order             work_order_id FK                 line_type enum:
 description                       description                        salary_share | per_trip
-amount (snapshot of order's                                          | per_km | adjustment
+amount (snapshot of order's                                          | per_stop | per_km | adjustment  (ADR-141)
   billable_revenue)               amount (sub-trip cost              source_ref:
                                     snapshot)                          - cost_rule_id (salary)
                                                                        - work_order_id (rate-derived)

@@ -86,7 +86,9 @@ driver_pay_on_wo =
 
 **Edit window:** the override can be set / changed / cleared up until the WO reaches a terminal status (`COMPLETED`, `CLOSED_PARTIAL`, `CANCELLED`). After that, corrections happen via a payout adjustment line ([[ADR-051]]).
 
-**Why this exists:** without an override, special one-off deals could only be corrected on the payout draft, meaning the cost ledger (`t_cost_event`) and finance dashboards showed wrong driver cost for the gap between WO close and payout draft. With bi-weekly to monthly payout cadence, that window matters. With the override in place, CostEvents are correct from the moment the WO closes.
+**Why this exists:** without an override, special one-off deals could only be corrected on the payout draft, meaning `work_order.cost` (its `driver_cost` term) and the finance dashboards that read it showed wrong driver cost for the gap between WO close and payout draft. With bi-weekly to monthly payout cadence, that window matters. With the override in place, `work_order.cost` is correct from the moment the WO closes.
+
+> **Note (ADR-141):** driver pay is **never** written to the cost ledger (`t_cost_event`). It is the computed `driver_cost` component of `work_order.cost`, snapshotted into [[Driver Payout]] lines at payout-draft time. Earlier wording here referred to `t_cost_event`; that was inaccurate — see [[ADR-141 — Driver Payout Line Taxonomy and Source Contract|ADR-141]].
 
 **Why a single lump sum and not per-basis (per_trip / per_stop / per_km separately):** operators communicate special deals as "this driver gets X for this trip," not as a per-basis breakdown. One field matches the operational reality and avoids three new code paths.
 
