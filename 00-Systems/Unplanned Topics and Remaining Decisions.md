@@ -38,13 +38,15 @@ No urgency; record only when business signals it.
 
 **Problem.** Driver pay inputs are scattered and single-entity: per-driver rates are edited one driver at a time on the Driver page; the per-`(service, vehicle_type)` `FUEL_USAGE` budget ([[ADR-142]]) has only a minimal API; the payout document ([[Driver Payout]]) reads as an accountant's artifact. There is no single surface where the person who *owns* driver economics — the **Transportation Head / planner**, not the accountant — can see and control rates, deductions, and the +/− lines across the whole fleet. The accountant consumes the payout; the Transportation Head sets the policy that feeds it.
 
-**Decision needed.** (a) Confirm the role split — rate/budget/adjustment *control* belongs to Transportation Head/planner; the DriverPayment page stays the accountant's settle-and-pay view. This implies a permission split (new module code(s)) between "control driver economics" and "run payout". (b) Scope of the console: system-wide rate matrix (bulk view/edit of what the Driver page does 1-by-1), per-`(service, vehicle_type)` settings editor (fed by settings categories, below), and a review surface for payout preview lines before issue. (c) Where it lives in nav and how it relates to the existing [[Pricing Console — Overview]] precedent. *Design in progress (UX mockup).*
+**Decision needed.** (a) Confirm the role split — rate/budget/adjustment *control* belongs to Transportation Head/planner; the DriverPayment page stays the accountant's settle-and-pay view. This implies a permission split (new module code(s)) between "control driver economics" and "run payout". (b) Scope of the console: system-wide rate matrix (bulk view/edit of what the Driver page does 1-by-1), per-`(service, vehicle_type)` settings editor (fed by settings categories, below), and a review surface for payout preview lines before issue. (c) Where it lives in nav and how it relates to the existing [[Pricing Console — Overview]] precedent. (d) **Tenant-level pay settings have no home in the mockup.** The console surfaces per-`(service, vehicle_type)` route settings ([[ADR-142]]) but not the *tenant-wide* [[System Setting]] knobs that drive driver pay: `fuel_saving_driver_share`, `fuel_saving_loss_mode` (+ reserved `fuel_saving_loss_percent` / `fuel_saving_loss_cap_thb`), and the payout period/งวด (below). The console needs a tenant-settings section fed by settings categories (`?category=driver_pay`), editing `t_tenant_setting` via `system_setting_service`. *Design in progress (UX mockup).*
 
 ### Settings categories / tags
 
+> **Promoted → [[ADR-144 — Setting Categories]]** (2026-10-11). Single nullable `category` string on both catalogs, seeded from YAML, filterable via `?category=`. One category per setting (tags stay deferred below). Item kept for history.
+
 **Problem.** [[System Setting]] and the new `m_service_vehicle_setting_def` ([[ADR-142]]) catalogs are flat lists of codes. The FE has no way to group them into sections, and a consumer (e.g. the driver-payment console) cannot fetch "just the driver-pay settings."
 
-**Decision needed.** Add a `category` (and/or `tags`) column to the setting-definition catalog(s), seeded from YAML, exposed on the list endpoint and filterable (`?category=driver_pay`). Whether one `category` string is enough or tags are needed; whether `ServiceVehicleSettingDef` and `SystemSetting` share a category vocabulary. Low-risk additive change; likely a small ADR once the console design firms up what sections it needs.
+**Still open — tags.** ADR-144 did single-category only. Multi-tag classification (a setting in two sections) is deferred until a real need appears.
 
 ### Payout ↔ work_order.cost parity (scoped rates, per-WO override)
 
@@ -58,6 +60,17 @@ No urgency; record only when business signals it.
 - **Loss-recovery modes.** Only `fuel_saving_loss_mode = none` (floor at 0) is live. `percent` / `capped` / `kpi` (collect a share of overage, up to a cap, or route it to KPI) are a designed seam — each needs its own ADR + widening `allowed_values` when the business wants deductions.
 - **Split/merge apportionment.** A flat-litre `FUEL_USAGE` budget can't be divided across a `CLOSED_PARTIAL` + migrated WO pair, so those WOs pay no fuel line. A per-km budget model would fix it — future ADR if coverage matters.
 - **Multi-driver / helper split.** v1 pays the saving to the main driver only. Revisit if helpers should share.
+
+### Payout period / งวด as a configurable setting (+ future cron auto-snapshot)
+
+> **Partly promoted → [[ADR-145 — Driver Payout Period Setting]]** (2026-10-11). The tenant settings (`driver_payout_period_rule`, `driver_payout_period_day`, category `driver_pay`) are built, v1 = display + date-prefill only. **Still open below:** the date-derivation helper and the cron auto-snapshot (their own future ADR).
+
+**Problem.** The [[Driver Payout]] period (งวด) is implicit today — the caller passes `period_from` / `period_to` and the compute reads WOs in that window. There is no stored notion of *when a tenant's pay cycle falls*, so the console/accountant must pick dates by hand every cycle, and nothing can run a payout on a schedule. Real cycles are rule-based: "every 27th", "last Friday of the month", "bi-weekly".
+
+**Decision needed.**
+- **Model the cycle as a tenant [[System Setting]]** (e.g. `driver_payout_period_rule`) holding a schedule expression — day-of-month, last-weekday-of-month, or bi-weekly anchor. Belongs in the `driver_pay` settings category, edited from the console's tenant-settings section (above).
+- **v1 scope is display + default only** — the setting drives the default `period_from`/`period_to` the console pre-fills and shows the next cycle boundary; it does **not** enforce or auto-run anything. No compute change: the payout still takes explicit dates.
+- **Future (own ADR):** a cron auto-snapshots a *draft* [[Driver Payout]] per driver at each cycle boundary for operators to verify, then issue ([[ADR-051]] append-only — the auto-draft is still a draft until a human issues it). Needs: a scheduler, idempotency per `(driver, period)`, and a notify surface. Deferred until the console and the period setting exist.
 
 ---
 
