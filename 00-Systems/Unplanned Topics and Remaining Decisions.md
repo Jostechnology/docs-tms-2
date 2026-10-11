@@ -34,6 +34,31 @@ Groups in rough priority. The current focus has been Cost Ledger → Quotation/S
 
 No urgency; record only when business signals it.
 
+### Driver Payment Console + system-wide rate/settings control (in design)
+
+**Problem.** Driver pay inputs are scattered and single-entity: per-driver rates are edited one driver at a time on the Driver page; the per-`(service, vehicle_type)` `FUEL_USAGE` budget ([[ADR-142]]) has only a minimal API; the payout document ([[Driver Payout]]) reads as an accountant's artifact. There is no single surface where the person who *owns* driver economics — the **Transportation Head / planner**, not the accountant — can see and control rates, deductions, and the +/− lines across the whole fleet. The accountant consumes the payout; the Transportation Head sets the policy that feeds it.
+
+**Decision needed.** (a) Confirm the role split — rate/budget/adjustment *control* belongs to Transportation Head/planner; the DriverPayment page stays the accountant's settle-and-pay view. This implies a permission split (new module code(s)) between "control driver economics" and "run payout". (b) Scope of the console: system-wide rate matrix (bulk view/edit of what the Driver page does 1-by-1), per-`(service, vehicle_type)` settings editor (fed by settings categories, below), and a review surface for payout preview lines before issue. (c) Where it lives in nav and how it relates to the existing [[Pricing Console — Overview]] precedent. *Design in progress (UX mockup).*
+
+### Settings categories / tags
+
+**Problem.** [[System Setting]] and the new `m_service_vehicle_setting_def` ([[ADR-142]]) catalogs are flat lists of codes. The FE has no way to group them into sections, and a consumer (e.g. the driver-payment console) cannot fetch "just the driver-pay settings."
+
+**Decision needed.** Add a `category` (and/or `tags`) column to the setting-definition catalog(s), seeded from YAML, exposed on the list endpoint and filterable (`?category=driver_pay`). Whether one `category` string is enough or tags are needed; whether `ServiceVehicleSettingDef` and `SystemSetting` share a category vocabulary. Low-risk additive change; likely a small ADR once the console design firms up what sections it needs.
+
+### Payout ↔ work_order.cost parity (scoped rates, per-WO override)
+
+**Problem.** The payout path resolves trip rates at **DEFAULT scope only** and ignores the per-WO `rate_override_amount`, and `per_km` uses WO-total distance — so a driver on customer/service-scoped rates (or an overridden WO) is paid differently at payout than `work_order.cost` records ([[ADR-141]] / [[ADR-143]] §1 limitation). Reconciles only for DEFAULT-scoped drivers today.
+
+**Decision needed.** Whether/when to make the payout faithfully mirror `work_order.cost` across all bases (per-stop scope resolution + per-stop distance + honour the override). A larger rewrite of the trip-line computation; own ADR. Deferred until scoped-rate drivers or overrides are common enough to matter.
+
+### Fuel-saving incentive follow-ups (ADR-143)
+
+**Problem / decisions deferred by [[ADR-143]]:**
+- **Loss-recovery modes.** Only `fuel_saving_loss_mode = none` (floor at 0) is live. `percent` / `capped` / `kpi` (collect a share of overage, up to a cap, or route it to KPI) are a designed seam — each needs its own ADR + widening `allowed_values` when the business wants deductions.
+- **Split/merge apportionment.** A flat-litre `FUEL_USAGE` budget can't be divided across a `CLOSED_PARTIAL` + migrated WO pair, so those WOs pay no fuel line. A per-km budget model would fix it — future ADR if coverage matters.
+- **Multi-driver / helper split.** v1 pays the saving to the main driver only. Revisit if helpers should share.
+
 ---
 
 ## Planner / VRP
@@ -129,6 +154,13 @@ Still open here:
 
 - **Per-`Order.billing_schedule_override`** (JSON) — add when a real customer asks for split-schedule behaviour. Default path of `on_demand` covers manual one-offs today.
 - **Holiday-aware scheduling** — schedules currently ignore weekends and public holidays. The 3-day "closing window" warning is wider than any single-day holiday, so this is a polish item, not a correctness issue.
+
+### Driver payment (ADR-141 / ADR-142 / ADR-143)
+
+- **Settings controller permission gate.** `service_vehicle_setting_controller` ships with `@verify_required` only; `system_setting_controller` adds `verify_permission`. Add a permission check (new module code) once the driver-payment-control role split is decided (see Driver Payment Console above).
+- **FE work (tms-2-web).** Backend-only so far: build the settings-entry UI (per-`(service, vehicle_type)` values, dropdown from the def catalog), surface `fuel_saving` / `per_stop` lines on the payout view, and the Driver Payment Console itself.
+- **`fuel_saving_*` tenant seeding.** Existing tenants have no `t_tenant_setting` rows for the four new keys; reads use `effective_decimal`/`effective_enum` (catalog-default fallback) so nothing crashes. If operators should see/tune these per-tenant, backfill `t_tenant_setting` rows (cross-tenant data migration) rather than relying on the fallback.
+- **Payout notes are bare English.** `_compute_trip_lines` / `_compute_fuel_saving_lines` append English skip-notes (matching existing style), not the dual-locale catalog. Move to [[ADR-114]] catalog if these notes become operator-facing in the console.
 
 ### Hygiene
 
