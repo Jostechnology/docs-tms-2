@@ -51,7 +51,7 @@ flowchart LR
 
 ### 5. What this changes in ADR-146
 
-The console's `create_draft` / two-step save-send and the `submitted_at` hand-off (the [[ADR-146]] amendment) are **superseded** — the console no longer creates or submits payouts. The `DRIVER_PAY` draft list/get/update/submit/delete routes become unused; the FE Payout Review tab is reworked into the adjustment manager + read-only preview. The `submitted_at` / `submitted_by` columns remain (harmless, may be reused); the accountant's `PAYOUT` draft→issue flow is unchanged except that it now pulls the Head adjustments.
+The console's `create_draft` / two-step save-send and the `submitted_at` hand-off (the [[ADR-146]] amendment) are **superseded** — the console no longer creates or submits payouts. The six `DRIVER_PAY` console payout routes (`/api/driver_pay/payouts*` — create/list/get/update/submit/delete) and the `console_submit` / `console_update_draft` / `console_delete_draft` service wrappers were **removed**, and the FE Payout Review tab reworked into the adjustment manager + read-only preview. The `submitted_at` / `submitted_by` columns remain (harmless, may be reused); `create_draft` (now accountant-only), `get_open_draft` and the issue/cancel consume-release logic stay, and the accountant's `PAYOUT` draft→issue flow is unchanged except that it now pulls the Head adjustments.
 
 ## Consequences
 
