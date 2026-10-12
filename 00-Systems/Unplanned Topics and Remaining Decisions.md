@@ -51,6 +51,14 @@ No urgency; record only when business signals it.
 - **OSRM route/distance for the catalog** — the console's fuel-usage section wants per-catalog route/distance, but the catalog doesn't run through OSRM and the pairing carries no distance (the `quoted_distance_km` that exists is a QuotationService quote figure). v1 is a stub; real routing distance waits on OSRM for the catalog.
 - **Customer-independent lane master** — Service is per-customer ([[ADR-020]]), so the same physical lane pairs once per customer-service. Deduplication deferred (inherited from [[ADR-142]]).
 
+### Removed-driver pay policy (parked) + inclusive period convention
+
+**Context (fixed 2026-10-12).** A date-range audit found the driver-payout WO queries compared `work_ended_at` (DateTime) to `period_to` (date), silently dropping the last day of every period (drivers under-paid; salary counted the day, trips didn't). Fixed with a half-open datetime window (`>= from 00:00`, `< to+1day`) across `get_driver_wo_assignments` / `get_closed_wos_in_period` / `get_split_merge_wos_in_period` / `list_payouts`. **Period convention is inclusive `[from, to]` by date** everywhere (salary already was). Also: `get_driver_wo_assignments` now applies the WorkOrderDriver membership window (it previously ignored it), and `_compute_trip_lines` dedupes by `work_order_id`.
+
+**Parked decision — removed-driver pay.** A driver *removed* from a WO mid-period: are they still paid trip/per_km/per_stop/fuel for it? Implemented as a **swappable one-line policy** `EXCLUDE_REMOVED_DRIVERS` in `driver_payout_repository` — **default `True`** (exclude removed, matching the function's own docstring; the safe default). The owner's leaning is actually the opposite (**pay regardless**, on the rationale that the [[ADR-010 — Work Order Migration on Failure|migration system]] already creates new WOs for reassigned work, so a removal maps to a migrated WO), but that opens many scenarios. Flip the constant to `False` to enable pay-regardless. Decide for real when reassignment/removal cases are common enough to matter; promote to an ADR then.
+
+**Still open (low):** the `closed_partial` migrate path stores a tz-aware `work_ended_at` while other paths store naive Bangkok (harmless on a naive column, but inconsistent — triage); legacy/imported rows written as UTC would shift `.date()` (none in app code).
+
 ### Settings categories / tags
 
 > **Promoted → [[ADR-144 — Setting Categories]]** (2026-10-11). Single nullable `category` string on both catalogs, seeded from YAML, filterable via `?category=`. One category per setting (tags stay deferred below). Item kept for history.
