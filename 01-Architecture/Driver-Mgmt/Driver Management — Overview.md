@@ -24,6 +24,8 @@ Controllers, planners, and other office staff are tracked as Users only. Their s
 
 A controller has a User row only. A driver-only person has a Driver row only. A driver who uses the mobile app has both, linked via `User.driver_id`. See [[Authentication Scenarios]].
 
+A Driver also carries a `driver_type` (`own` / `subcontract` / `individual`) per [[ADR-169 — Directly-Payable Subcontract and Individual Drivers via Pay-Routed Work Order Legs]]; `subcontract` rows additionally carry `subcontractor_id`. All three types share the same rate book and [[Driver Payout]] — the folded replacement for the retired `m_subcontractor_driver` master.
+
 ### Layer 2 — Compensation
 
 | Concept | Purpose |
@@ -86,6 +88,7 @@ A Driver may hold multiple [[Driver License]] rows of different [[License Type]]
 
 - [[ADR-012 — Multi-Driver Work Order (Main + Helpers)]]
 - [[ADR-013 — Driver as Cost Entity, Not Employee]]
+- [[ADR-169 — Directly-Payable Subcontract and Individual Drivers via Pay-Routed Work Order Legs]] — `driver_type` unifies own/subcontract/individual on `m_driver`; `pay_route` on the WO leg routes direct payout vs company bill
 - [[ADR-001 — Close and Replace, Never Mutate]] — applies to rate and salary changes
 - [[ADR-003 — Month-by-Month Proration]] — applies to monthly salary
 - [[ADR-019 — Driver Salary Allocation by Duration Share]]
@@ -93,6 +96,10 @@ A Driver may hold multiple [[Driver License]] rows of different [[License Type]]
 - [[ADR-026 — Vehicle Type License Requirement and Driver Filter]]
 - [[ADR-027 — Helper-Only Mid-Trip Junction Mutation]]
 - [[ADR-028 — Driver and Vehicle Overlap Soft-Block]]
+- [[ADR-171 — Driver Incident as a Referenceable Event Record]] — stateless, coded event record; referenced by warnings/chat/pay-adjustments
+- [[ADR-172 — Driver Warning Letter (Severity-Graded, Incident-Linked)]] — disciplinary letter, severity 1–4, optionally cites an incident (no KPI scoring)
+- [[ADR-173 — Chat Rooms over an External Messaging Service (Document-Linked, Head-Owned)]] — room+membership in TMS, messages in an external Chat Service; opened standalone or on an incident/warning
+- [[ADR-174 — Driver-Reported Incident from the Mobile App]] — **proposed**; driver files their own incident (auto driver_id) with photos; extends ADR-171
 
 ## Connects To
 
@@ -107,7 +114,7 @@ A Driver may hold multiple [[Driver License]] rows of different [[License Type]]
 
 ## Open Questions
 
-- Sub-contractor drivers — separate flag and rate model, deferred.
+- ~~Sub-contractor drivers — separate flag and rate model, deferred.~~ **Resolved by [[ADR-169 — Directly-Payable Subcontract and Individual Drivers via Pay-Routed Work Order Legs]]:** subcontract (and individual) drivers are `m_driver` rows with `driver_type`, directly payable via [[Driver Payout]] when the WO leg's `pay_route = DIRECT`.
 - Self-service password reset for drivers (SMS OTP) — deferred to v2.
 - Licence hard-block policy switch — soft-block today; business may later opt to convert to hard-block per vehicle type.
 - Driver availability / leave / weekly schedule — currently manual (controller knows). Could be modelled if VRP later gains driver awareness.
