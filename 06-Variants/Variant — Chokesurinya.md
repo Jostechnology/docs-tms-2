@@ -113,7 +113,7 @@ First backend divergence from the FE-only scope, and it lands on **base** (not a
 
 [[ADR-182 — Customer Cost Centers (Chokesurinya)]] adds a per-customer managed list (`m_cost_center`) and an optional `m_order_line.cost_center_id` tag. Unlike ADR-169, this does **NOT** land on base — the table, column, migration, endpoints, `revenue_by_cost_center` report and FE live only on `chokesurinya-*`.
 
-- **Phase 1 (building 2026-12-16):** master + customer-page CRUD + per-order-line picker + bespoke `revenue_by_cost_center` report. UI label **ศูนย์ต้นทุน**.
+- **Phase 1 (building 2026-12-16):** master + customer-page CRUD + per-order-line picker + bespoke `revenue_by_cost_center` report. UI label: "Cost Center" (literal English; no Thai translation).
 - **Deferred (doc-only):** invoice split per cost center; no Cost Ledger / Cost Event wiring.
 - Isolation = the branch itself (no runtime flag); the column is simply absent from other lines' schema.
 

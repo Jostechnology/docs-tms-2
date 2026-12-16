@@ -60,7 +60,7 @@ erDiagram
 2. **Order-line tagging** — each order line gets an optional cost-center picker (sourced from the selected customer's cost centers) on Order-Create; `cost_center_id` persists on line create/update.
 3. **Report** — a **bespoke** `revenue_by_cost_center` report (own module under `app/reports/`, own FE component mirroring `RevenueByCustomerDetails`), grouping order-line revenue customer → cost center. Per the bespoke-per-report rule, it is **not** a parameter bolted onto base `revenue_by_customer`.
 
-Thai label for the UI: **ศูนย์ต้นทุน**.
+Thai label for the UI: **Cost Center**.
 
 ### Deferred — NOT built under this ADR
 
