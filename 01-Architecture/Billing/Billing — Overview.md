@@ -21,6 +21,8 @@ This module adds the **document layer**: AR invoices to customers, AP bills from
 
 The billing module is intentionally **read-mostly from the rest of the platform**. It does not change how Orders compute revenue or how WO computes cost. It snapshots those numbers into documents that have their own lifecycle (issued → paid → closed) independent of the operational ledger.
 
+> **Invariant ([[ADR-180 — Order Is the Revenue Ledger, Invoice Is an Output Document]]):** the [[Order]] is the revenue ledger of record; a [[Customer Invoice]] is an **output document** that *reads* the settled order figure and never writes back. Invoice edits, [[Credit Note]]s, and cancellations do not alter what the Order holds. VAT / terms / discount are invoice-layer only. All P&L reads Order, never Invoice.
+
 ### Three flows, one shape
 
 | Flow | Counterparty | Source | Direction | Document |
